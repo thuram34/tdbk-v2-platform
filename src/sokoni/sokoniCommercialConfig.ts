@@ -38,3 +38,20 @@ export function getSokoniCommercialOffering(code: string | null | undefined): So
   if (!code) return null;
   return SOKONI_COMMERCIAL_OFFERINGS.find((offering) => offering.enabled && offering.code === code) ?? null;
 }
+
+
+export type SokoniPublicationDecision = {
+  publicationStatus: 'ACTIVE' | 'DRAFT';
+  commercialState: 'NONE' | 'PAYMENT_REQUIRED';
+};
+
+/**
+ * Paid presence must remain unpublished until a separate trusted payment
+ * confirmation workflow activates it. A missing offering means free entry.
+ */
+export function getSokoniPublicationDecision(code: string | null | undefined): SokoniPublicationDecision {
+  const offering = getSokoniCommercialOffering(code);
+  return offering?.requiresPayment
+    ? { publicationStatus: 'DRAFT', commercialState: 'PAYMENT_REQUIRED' }
+    : { publicationStatus: 'ACTIVE', commercialState: 'NONE' };
+}

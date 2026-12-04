@@ -2,7 +2,7 @@ import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'f
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { signInAnonymously } from 'firebase/auth';
 import { auth, db, storage } from '../../client/firebase';
-import { getSokoniCommercialOffering } from '../sokoniCommercialConfig';
+import { getSokoniCommercialOffering, getSokoniPublicationDecision } from '../sokoniCommercialConfig';
 import type { SokoniOrientationContext } from '../sokoniParticipationConfig';
 
 export type SokoniParticipantKind =
@@ -114,7 +114,7 @@ export async function saveSokoniParticipant(input: SokoniParticipantRegistration
   const participantId = participantRef.id;
   const media = await uploadParticipantMedia(participantId, input.photos);
   const now = new Date().toISOString();
-  const commercialState: SokoniCommercialState = input.offeringCode ? 'PAYMENT_REQUIRED' : 'NONE';
+  const publicationDecision = getSokoniPublicationDecision(input.offeringCode);
   const listings: SokoniListing[] = input.listings.filter((item) => item.name.trim()).map((item) => ({
     id: crypto.randomUUID(),
     kind: item.kind,
@@ -134,8 +134,8 @@ export async function saveSokoniParticipant(input: SokoniParticipantRegistration
     publicContacts: { phone: input.publicPhone.trim(), ...(input.publicContact?.trim() ? { other: input.publicContact.trim() } : {}) },
     media,
     listings,
-    publicationStatus: 'ACTIVE',
-    commercial: { offeringCode: input.offeringCode || null, state: commercialState },
+    publicationStatus: publicationDecision.publicationStatus,
+    commercial: { offeringCode: input.offeringCode || null, state: publicationDecision.commercialState },
     tdbkRelationship: 'NOT_ENROLLED',
     createdAt: now,
     updatedAt: now,
