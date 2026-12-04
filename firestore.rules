@@ -45,9 +45,22 @@ service cloud.firestore {
     // Public discovery can read only explicitly ACTIVE participant records.
     match /sokoniParticipants/{participantId} {
       allow read: if resource.data.publicationStatus == 'ACTIVE';
+      // Free participants may publish immediately. Paid offerings remain
+      // private drafts until a trusted payment-confirmation workflow activates them.
       allow create: if isSignedIn()
-        && request.resource.data.publicationStatus == 'ACTIVE'
-        && request.resource.data.tdbkRelationship == 'NOT_ENROLLED';
+        && request.resource.data.tdbkRelationship == 'NOT_ENROLLED'
+        && (
+          (
+            request.resource.data.publicationStatus == 'ACTIVE'
+            && request.resource.data.commercial.state == 'NONE'
+            && request.resource.data.commercial.offeringCode == null
+          ) ||
+          (
+            request.resource.data.publicationStatus == 'DRAFT'
+            && request.resource.data.commercial.state == 'PAYMENT_REQUIRED'
+            && request.resource.data.commercial.offeringCode is string
+          )
+        );
       // Owner-management is intentionally not invented in this task.
       allow update, delete: if false;
     }
