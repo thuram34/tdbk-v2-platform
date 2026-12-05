@@ -46,6 +46,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
   const isStockControl = capabilityId === 'stock_control';
   const isReadOnly = capabilityId === 'sales_counter';
+  const displayFields = isReadOnly ? fields : fields.slice(1, 9);
 
   const loadRecords = async () => {
     setIsLoading(true);
@@ -240,7 +241,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
             <thead className="bg-neutral-950 text-neutral-400 uppercase font-mono text-[10px] tracking-wider border-b border-neutral-800">
               <tr>
                 <th className="px-4 py-3">Identifier / Name</th>
-                {fields.slice(1, 9).map((f) => (
+                {displayFields.map((f) => (
                   <th key={f.key} className="px-4 py-3">
                     {f.label}
                   </th>
@@ -252,7 +253,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
             <tbody className="divide-y divide-neutral-800/60 text-neutral-300">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={fields.length + 2} className="px-4 py-8 text-center text-neutral-500">
+                  <td colSpan={displayFields.length + 3} className="px-4 py-8 text-center text-neutral-500">
                     No {pluralName.toLowerCase()} found matching your criteria.
                   </td>
                 </tr>
@@ -266,7 +267,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                       )}
                     </td>
 
-                    {fields.slice(1, 9).map((f) => (
+                    {displayFields.map((f) => (
                       <td key={f.key} className="px-4 py-3">
                         {f.type === 'currency' ? (
                           <span className="font-mono font-semibold text-emerald-400">
