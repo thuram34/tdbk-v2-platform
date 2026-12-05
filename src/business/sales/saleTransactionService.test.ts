@@ -207,7 +207,18 @@ describe('SaleTransactionService', () => {
     expect(sale.attributes.totalAmountKes).toBe(200);
     expect(sale.attributes.paymentStatus).toBe('PAID');
     expect(sale.attributes.paymentMethod).toBe('CASH');
+    expect(sale.attributes.stockMovementIds).toEqual(['sale_sale_001_stock_item_001']);
     expect(sale.branchId).toBe(branchId);
+
+    const movement: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_movements/records/sale_sale_001_stock_item_001`,
+    );
+    expect(movement).not.toBeNull();
+    expect(movement.attributes.movementType).toBe('ISSUE');
+    expect(movement.attributes.quantity).toBe(2);
+    expect(movement.attributes.sourceBalanceBefore).toBe(10);
+    expect(movement.attributes.sourceBalanceAfter).toBe(8);
+    expect(movement.attributes.reference).toBe('sale_001');
 
     const outbox = await outboxRepository.getOutbox(
       tenantId,
