@@ -12,6 +12,7 @@ import {
 } from './types';
 import type { OutboxRecord } from '../../persistence/types';
 import { SecurityContext } from '../../kernel/types';
+import { masterAuthority } from '../../kernel/master/masterAuthority';
 import { auditLogger } from '../../kernel/audit/auditLogger';
 import { KernelError } from '../../kernel/errors/kernelErrors';
 import { eventBus } from '../events/eventBus';
@@ -216,7 +217,7 @@ class WorkflowEngineService {
       // Recovery is itself an authorized action. A branch-scoped principal may
       // only resume workflows belonging to that same durable branch; otherwise
       // a tenant-wide scan could accidentally attempt another branch's work.
-      if (!context.principal.isMaster && workflow.branchId) {
+      if (!masterAuthority.isMasterAdmin(context.principal) && workflow.branchId) {
         const requestBranch = context.branchContext?.branchId || context.principal.branchId || null;
         if (requestBranch !== workflow.branchId) continue;
       }
@@ -287,7 +288,7 @@ class WorkflowEngineService {
     }
 
     // Verify tenant isolation
-    if (workflow.tenantId !== requestTenant && !context.principal.isMaster) {
+    if (workflow.tenantId !== requestTenant && !masterAuthority.isMasterAdmin(context.principal)) {
       auditLogger.logEvent(
         'TENANT_ISOLATION_VIOLATION',
         context.principal.id,
@@ -315,7 +316,7 @@ class WorkflowEngineService {
     // A workflow is branch-scoped business state. Non-master execution must use
     // the same authoritative branch context; a missing branch context cannot
     // silently become permission to execute another branch's workflow.
-    if (!context.principal.isMaster && workflow.branchId) {
+    if (!masterAuthority.isMasterAdmin(context.principal) && workflow.branchId) {
       const requestBranch = context.branchContext?.branchId || context.principal.branchId || null;
       if (requestBranch !== workflow.branchId) {
         auditLogger.logEvent(
