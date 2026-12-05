@@ -55,14 +55,6 @@ function asRecord(value: unknown): ExperienceEntityRecord {
   return value as ExperienceEntityRecord;
 }
 
-function asNumber(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`Invalid numeric field: ${field}`);
-  }
-
-  return value;
-}
-
 export class SaleTransactionService {
   async executeSale(
     context: SecurityContext,
