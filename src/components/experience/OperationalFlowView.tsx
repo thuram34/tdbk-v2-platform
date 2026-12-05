@@ -70,7 +70,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
     } finally {
       setIsLoadingInventory(false);
     }
-  }, [experience.dbkId, getIdToken]);
+  }, [experience.dbkId, experience.activeBranch.branchId, getIdToken]);
 
   useEffect(() => {
     if (isSalesCounter) void loadInventory();
