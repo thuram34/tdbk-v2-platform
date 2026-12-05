@@ -290,6 +290,29 @@ export class ExperienceResolver {
             'stock_control',
             activeBranchId,
           );
+          const existingProduct = existingProducts.find((product) => product.id === submittedRecord.id);
+          if (existingProduct) {
+            const existingQuantity = Number(existingProduct.attributes?.quantityOnHand ?? 0);
+            if (quantityOnHand !== existingQuantity) {
+              throw new KernelError('AUTHORIZATION_ERROR', 'On-hand stock cannot be edited directly. Record a stock receipt, issue or adjustment so the stock ledger remains complete.', 403, context.requestId);
+            }
+            submittedRecord = {
+              ...submittedRecord,
+              attributes: {
+                ...attributes,
+                quantityOnHand: existingQuantity,
+                quantityReserved: Number(existingProduct.attributes?.quantityReserved ?? 0),
+              },
+            };
+          } else {
+            if (quantityOnHand !== 0) {
+              throw new KernelError('VALIDATION_ERROR', 'New products must start with zero stock. Use stock receiving to add sellable quantities.', 400, context.requestId);
+            }
+            submittedRecord = {
+              ...submittedRecord,
+              attributes: { ...attributes, quantityOnHand: 0, quantityReserved: 0 },
+            };
+          }
           const duplicateProduct = existingProducts.find((product) => {
             if (product.id === submittedRecord.id) return false;
             const existingSku = String(product.attributes?.skuCode || '').trim().toLowerCase();
