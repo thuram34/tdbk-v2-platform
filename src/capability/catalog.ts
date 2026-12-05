@@ -178,7 +178,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
   {
     capabilityId: 'sales_counter',
     name: 'Over-the-Counter Sales & Invoicing',
-    description: 'Sales order entry, invoice generation, discount approval, and payment collection',
+    description: 'Sales transaction recording, payment classification, stock deduction and transactional event publishing',
     category: 'SALES',
     version: '1.0.0',
     supportedBlueprints: ['HARDWARE', 'RETAIL', 'ELECTRONICS', 'BEAUTY', 'LOGISTICS'],
