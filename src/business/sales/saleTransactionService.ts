@@ -15,6 +15,8 @@ export interface ExecuteSaleInput {
   saleId: string;
   items: SaleItemInput[];
   paymentStatus?: 'PAID' | 'PENDING' | 'CREDIT';
+  paymentMethod?: 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+  paymentReference?: string;
   customerName?: string;
   notes?: string;
 }
@@ -146,6 +148,20 @@ export class SaleTransactionService {
     }
 
     const paymentStatus = input.paymentStatus ?? 'PENDING';
+    const paymentMethod = input.paymentMethod ?? (paymentStatus === 'CREDIT' ? 'CREDIT' : 'CASH');
+    const paymentReference = input.paymentReference?.trim();
+    if (!['CASH', 'MPESA', 'CARD', 'BANK_TRANSFER', 'CREDIT'].includes(paymentMethod)) {
+      fail('Unsupported payment method.', context.requestId);
+    }
+    if ((paymentMethod === 'CREDIT') !== (paymentStatus === 'CREDIT')) {
+      fail('Credit payment method and credit payment status must be used together.', context.requestId);
+    }
+    if (paymentMethod === 'MPESA' && paymentStatus === 'PAID') {
+      fail('M-Pesa payments must remain pending until a verified payment callback is reconciled.', context.requestId);
+    }
+    if (paymentReference && paymentReference.length > 120) {
+      fail('Payment reference must not exceed 120 characters.', context.requestId);
+    }
     const salePath = entityPath(
       tenantId,
       SALE_CAPABILITY,
@@ -295,6 +311,8 @@ export class SaleTransactionService {
           totalAmountKes,
           currency: 'KES',
           paymentStatus,
+          paymentMethod,
+          paymentReference: paymentReference ?? null,
           customerName: input.customerName ?? null,
           notes: input.notes ?? null,
           completedAt: now,
@@ -332,6 +350,8 @@ export class SaleTransactionService {
             totalAmountKes,
             currency: 'KES',
             paymentStatus,
+            paymentMethod,
+            paymentReference: paymentReference ?? null,
             completedAt: now,
           },
           metadata: {
