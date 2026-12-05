@@ -221,6 +221,23 @@ export class CapabilityViewRegistry {
       },
       // RETAIL
       {
+        capabilityId: 'retail_orders',
+        defaultNavLabel: 'Online Orders',
+        category: 'ORDERS',
+        iconName: 'ShoppingBag',
+        viewType: 'ENTITY_LIST',
+        displayOrder: 1,
+        terminologyKey: 'transaction',
+        entitySchema: [
+          { name: 'customerName', label: 'Customer', type: 'string', required: false },
+          { name: 'customerPhone', label: 'Phone', type: 'string', required: false },
+          { name: 'fulfilmentType', label: 'Fulfilment', type: 'status', required: false },
+          { name: 'totalAmountKes', label: 'Order Total (KES)', type: 'currency', required: false },
+          { name: 'paymentStatus', label: 'Payment Status', type: 'status', required: false },
+          { name: 'reservationExpiresAt', label: 'Reservation Expires', type: 'date', required: false },
+        ],
+      },
+      {
         capabilityId: 'stock_movements',
         defaultNavLabel: 'Stock Movement Ledger',
         category: 'INVENTORY',
