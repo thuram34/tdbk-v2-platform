@@ -149,7 +149,7 @@ export class DocumentStore {
     await masterAuthority.assertTenantAuthority(ctx.principal, tenantId, 'READ_DOCUMENT', ctx.requestId);
     const doc = await documentMetadataRepository.getDocument(tenantId, documentId);
     if (!doc) return null;
-    if (ctx.principal.branchId && doc.branchId && ctx.principal.branchId !== doc.branchId && !ctx.principal.isMaster) {
+    if (ctx.principal.branchId && doc.branchId && ctx.principal.branchId !== doc.branchId && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError('AUTHORIZATION_DENIED' as any, 'Branch access denied. Document is scoped to another branch', 403, ctx.requestId);
     }
     return doc;
@@ -162,7 +162,7 @@ export class DocumentStore {
     branchId?: string
   ): Promise<DocumentMetadata[]> {
     await masterAuthority.assertTenantAuthority(ctx.principal, tenantId, 'LIST_DOCUMENTS', ctx.requestId);
-    const effectiveBranch = branchId || (ctx.principal.isMaster ? undefined : ctx.principal.branchId);
+    const effectiveBranch = branchId || (masterAuthority.isMasterAdmin(ctx.principal) ? undefined : ctx.principal.branchId);
     return documentMetadataRepository.listDocuments(tenantId, effectiveBranch);
   }
 
@@ -190,7 +190,7 @@ export class DocumentStore {
       throw new KernelError('FORBIDDEN_OPERATION' as any, 'Cannot delete document: Active Legal Hold in effect', 403, ctx.requestId);
     }
     const daysSinceUpload = (Date.now() - new Date(doc.uploadedAt).getTime()) / (1000 * 60 * 60 * 24);
-    if (daysSinceUpload < doc.retentionPolicy.retentionPeriodDays && !ctx.principal.isMaster) {
+    if (daysSinceUpload < doc.retentionPolicy.retentionPeriodDays && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError('FORBIDDEN_OPERATION' as any, 'Retention policy violation', 403, ctx.requestId);
     }
     if (doc.retentionPolicy.archiveOnly) {
@@ -228,7 +228,7 @@ export class DocumentStore {
     if (!doc) return null;
 
     // If principal has branch restriction and document is branch-scoped
-    if (ctx.principal.branchId && doc.branchId && ctx.principal.branchId !== doc.branchId && !ctx.principal.isMaster) {
+    if (ctx.principal.branchId && doc.branchId && ctx.principal.branchId !== doc.branchId && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError(
         'AUTHORIZATION_DENIED' as any,
         `Branch access denied. Document is scoped to branch ${doc.branchId}`,
@@ -254,7 +254,7 @@ export class DocumentStore {
 
     if (branchId) {
       docs = docs.filter(d => d.branchId === branchId);
-    } else if (ctx.principal.branchId && !ctx.principal.isMaster) {
+    } else if (ctx.principal.branchId && !masterAuthority.isMasterAdmin(ctx.principal)) {
       docs = docs.filter(d => d.branchId === ctx.principal.branchId);
     }
 
@@ -334,7 +334,7 @@ export class DocumentStore {
     const now = Date.now();
     const daysSinceUpload = (now - uploadDate) / (1000 * 60 * 60 * 24);
 
-    if (daysSinceUpload < doc.retentionPolicy.retentionPeriodDays && !ctx.principal.isMaster) {
+    if (daysSinceUpload < doc.retentionPolicy.retentionPeriodDays && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError(
         'FORBIDDEN_OPERATION' as any,
         `Retention policy violation: Document must be retained for at least ${doc.retentionPolicy.retentionPeriodDays} days (Elapsed: ${Math.floor(daysSinceUpload)} days)`,
