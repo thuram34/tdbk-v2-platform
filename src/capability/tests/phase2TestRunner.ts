@@ -56,7 +56,7 @@ export class Phase2TestRunner {
       uid: 'usr_master_admin',
       tenantId: null,
       isMaster: true,
-      roles: ['SYSTEM_ADMIN'],
+      roles: ['TDBK_MASTER_ADMIN', 'SYSTEM_ADMIN'],
       permissions: ['master:platform', '*'],
     });
     const masterCtx = await securityContextFactory.createSecurityContext({
