@@ -237,6 +237,9 @@ export class ExperienceResolver {
         if (!capabilityId || !record) {
           throw new KernelError('VALIDATION_ERROR', 'Missing capabilityId or record payload', 400, context.requestId);
         }
+        if (['retail_orders', 'stock_reservations'].includes(String(capabilityId))) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Retail order and reservation records are managed only through the authoritative order lifecycle commands.', 403, context.requestId);
+        }
         if (String(capabilityId) === 'sales_counter') {
           throw new KernelError('AUTHORIZATION_ERROR', 'Sales history is immutable. Create sales only through the authoritative EXECUTE_SALE command.', 403, context.requestId);
         }
