@@ -253,6 +253,7 @@ export class RetailOrderService {
       if (!rawOrder) throw new KernelError('NOT_FOUND', 'Order was not found.', 404, context.requestId);
       const order = asRecord(rawOrder);
       if (order.branchId !== branchId) throw new KernelError('AUTHORIZATION_ERROR', 'Order belongs to another branch.', 403, context.requestId);
+      const attributes = order.attributes ?? {};
       const current = order.status as RetailOrderStatus;
       if (current === nextStatus) return { orderId, status: current, idempotent: true };
       if (!allowed[current]?.includes(nextStatus)) fail(`Order cannot move from ${current} to ${nextStatus}.`, context.requestId, 409);
@@ -265,7 +266,6 @@ export class RetailOrderService {
       if (nextStatus === 'DISPATCHED' && attributes.fulfilmentType !== 'DELIVERY') {
         fail('Pickup orders must be completed at collection, not dispatched.', context.requestId, 409);
       }
-      const attributes = order.attributes ?? {};
       const reservationIds = Array.isArray(attributes.reservationIds) ? attributes.reservationIds.map(String) : [];
       const prepared: Array<{ reservationId: string; reservation: ExperienceEntityRecord; inventoryPath: string; inventory: ExperienceEntityRecord }> = [];
       const consumeReservation = nextStatus === 'DISPATCHED' || (nextStatus === 'COMPLETED' && current === 'READY');
