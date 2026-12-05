@@ -116,7 +116,7 @@ export const INITIAL_BLUEPRINT_CATALOG: Blueprint[] = [
     supportedCapabilities: [
       { id: 'barcode_pos', name: 'Barcode Retail POS Terminal', category: 'POS', isDefault: true, description: 'High-speed barcode scanning checkout' },
       { id: 'stock_control', name: 'Store Inventory & Stock Ledger', category: 'INVENTORY', isDefault: true, description: 'Product catalogue, barcode, cost and selling prices, stock movements and reorder levels' },
-      { id: 'till_reconciliation', name: 'Till Shift & Cashier Audit', category: 'FINANCE', isDefault: true, description: 'Cashier shift opening, closing & variance tracking' },
+      { id: 'till_reconciliation', name: 'Till Shift & Cashier Audit', category: 'FINANCE', isDefault: false, description: 'Cashier shift opening, closing & variance tracking' },
       { id: 'expiry_alerts', name: 'FMCG Expiry Date Tracking', category: 'INVENTORY', isDefault: false, description: 'Alerts for expiring food & chemical stock' },
     ],
     defaultRoles: ['STORE_OWNER', 'SHOP_MANAGER', 'CASHIER', 'STOCK_CLERK'],
