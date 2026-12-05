@@ -17,6 +17,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const { dashboardWidgets, displayName, sector, subscriptionTier } = experience;
   const { getIdToken } = useAuth();
   const isRetail = sector === 'RETAIL';
+  const canViewSales = experience.currentPrincipal.isMaster || experience.currentPrincipal.permissions.includes('execute:sales');
+  const canViewStock = experience.currentPrincipal.isMaster || experience.currentPrincipal.permissions.includes('manage:stock');
+  const canViewRetailMetrics = canViewSales || canViewStock;
+  const canViewFinancials = experience.currentPrincipal.isMaster || experience.currentPrincipal.roles.some((role) => ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'BRANCH_MANAGER', 'OWNER_OPERATOR', 'FINANCE_VIEWER', 'DBK_ADMIN'].includes(role));
   const [retailMetrics, setRetailMetrics] = useState({
     todaySalesKes: 0,
     grossProfitKes: null as number | null,
@@ -31,7 +35,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [retailMetricsError, setRetailMetricsError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isRetail) return;
+    if (!isRetail || !canViewRetailMetrics) return;
     let cancelled = false;
     const loadRetailMetrics = async () => {
       setIsRetailMetricsLoading(true);
@@ -42,14 +46,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const branchQuery = `?branchId=${encodeURIComponent(experience.activeBranch.branchId)}`;
         const headers = { Authorization: `Bearer ${idToken}` };
         const [salesResponse, stockResponse] = await Promise.all([
-          fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/sales_counter${branchQuery}`, { headers }),
-          fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control${branchQuery}`, { headers }),
+          canViewSales
+            ? fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/sales_counter${branchQuery}`, { headers })
+            : Promise.resolve(null),
+          canViewStock
+            ? fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control${branchQuery}`, { headers })
+            : Promise.resolve(null),
         ]);
         const [salesData, stockData] = await Promise.all([
-          salesResponse.json().catch(() => ({})),
-          stockResponse.json().catch(() => ({})),
+          salesResponse ? salesResponse.json().catch(() => ({})) : Promise.resolve({ records: [] }),
+          stockResponse ? stockResponse.json().catch(() => ({})) : Promise.resolve({ records: [] }),
         ]);
-        if (!salesResponse.ok || !stockResponse.ok) throw new Error('Retail metrics could not be loaded for the active branch.');
+        if ((salesResponse && !salesResponse.ok) || (stockResponse && !stockResponse.ok)) {
+          throw new Error('Retail metrics could not be loaded for the active branch.');
+        }
         const sales = Array.isArray(salesData.records) ? salesData.records : [];
         const stock = Array.isArray(stockData.records) ? stockData.records : [];
         const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
@@ -85,9 +95,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
     void loadRetailMetrics();
     return () => { cancelled = true; };
-  }, [isRetail, experience.dbkId, experience.activeBranch.branchId, getIdToken]);
+  }, [isRetail, canViewRetailMetrics, canViewSales, canViewStock, experience.dbkId, experience.activeBranch.branchId, getIdToken]);
 
-  const canViewFinancials = experience.currentPrincipal.isMaster || experience.currentPrincipal.roles.some((role) => ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'BRANCH_MANAGER', 'OWNER_OPERATOR', 'FINANCE_VIEWER', 'DBK_ADMIN'].includes(role));
+
 
     const formatKes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -149,7 +159,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {isRetail && (
+      {isRetail && canViewRetailMetrics && (
         <section className='space-y-3'>
           <div className='flex items-center justify-between'>
             <div>
@@ -160,38 +170,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           {retailMetricsError && <div role='alert' className='rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200'>{retailMetricsError}</div>}
           <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6'>
-            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+            {canViewSales && <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Sales today</div>
               <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : formatKes(retailMetrics.todaySalesKes)}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>Committed sales, including unpaid transactions</div>
-            </div>
-            {canViewFinancials && (
+            </div>}
+            {canViewFinancials && canViewSales && (
               <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
                 <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Gross margin</div>
                 <div className='mt-2 text-xl font-black text-emerald-300'>{isRetailMetricsLoading ? '—' : retailMetrics.grossProfitAvailable && retailMetrics.grossProfitKes !== null ? formatKes(retailMetrics.grossProfitKes) : 'Cost data incomplete'}</div>
                 <div className='mt-1 text-[10px] text-neutral-500'>Committed sales less recorded unit costs; before expenses and tax reconciliation</div>
               </div>
             )}
-            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+            {canViewSales && <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><ShoppingCart className='h-3.5 w-3.5' /> Transactions</div>
               <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : retailMetrics.transactionsToday}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>Sales completed today</div>
-            </div>
-            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+            </div>}
+            {canViewSales && <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Clock className='h-3.5 w-3.5' /> Pending payments</div>
               <div className='mt-2 text-xl font-black text-amber-300'>{isRetailMetricsLoading ? '—' : formatKes(retailMetrics.pendingPaymentsKes)}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>{retailMetrics.pendingPaymentsCount} transaction(s) awaiting confirmation</div>
-            </div>
-            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+            </div>}
+            {canViewStock && <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><AlertTriangle className='h-3.5 w-3.5' /> Low stock</div>
               <div className='mt-2 text-xl font-black text-amber-300'>{isRetailMetricsLoading ? '—' : retailMetrics.lowStockCount}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>At or below configured reorder level</div>
-            </div>
-            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+            </div>}
+            {canViewStock && <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Package className='h-3.5 w-3.5' /> Product SKUs</div>
               <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : retailMetrics.productCount}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>Products registered at this branch</div>
-            </div>
+            </div>}
           </div>
         </section>
       )}
