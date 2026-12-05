@@ -279,9 +279,15 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                     ))}
 
                     <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        {r.status || 'ACTIVE'}
-                      </span>
+                      {(() => {
+                        const lowStock = isStockControl &&
+                          Number(r.attributes?.quantityOnHand ?? 0) <= Number(r.attributes?.reorderLevel ?? -1);
+                        return (
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${lowStock ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'}`}>
+                            {lowStock ? 'LOW STOCK' : r.status || 'ACTIVE'}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     <td className="px-4 py-3 text-right">
