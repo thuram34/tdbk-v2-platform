@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MasterAuthorityService } from '../master/masterAuthority';
 import { RBACEngineService } from '../authorization/rbacEngine';
+import { CapabilityRegistryService } from '../../capability/registry';
 
 describe('canonical master authority contract', () => {
   const masterAuthority = new MasterAuthorityService();
@@ -60,4 +61,24 @@ describe('canonical master authority contract', () => {
     expect(masterAuthority.isOwnerPortfolio(operator)).toBe(true);
     expect(masterAuthority.isMasterAdmin(operator)).toBe(false);
   });
+  it('does not let a raw master flag or wildcard permissions mutate the capability registry', () => {
+    const registry = new CapabilityRegistryService();
+    const flagOnly = {
+      requestId: 'req_capability_flag_only',
+      principal: {
+        id: 'flag-only',
+        isMaster: true,
+        tenantId: null,
+        branchId: null,
+        roles: ['STAFF'],
+        permissions: ['*'],
+      },
+    } as any;
+
+    expect(() => registry.registerCapability(flagOnly, {
+      capabilityId: 'unauthorized_test_capability',
+      version: '1.0.0',
+    } as any)).toThrow(/Master Authority Required/);
+  });
+
 });
