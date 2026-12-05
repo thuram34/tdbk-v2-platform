@@ -545,12 +545,12 @@ export class TdbkIdentityService {
     const updatedRoles = Array.from(new Set([...existingRoles, request.role]));
 
     const defaultPerms: Record<string, string[]> = {
-      BRANCH_MANAGER: ['BRANCH_OPERATE', 'STAFF_VIEW', 'INVENTORY_MANAGE', 'ORDERS_PROCESS', 'REPORTS_VIEW'],
+      BRANCH_MANAGER: ['BRANCH_OPERATE', 'STAFF_VIEW', 'INVENTORY_MANAGE', 'ORDERS_PROCESS', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock', 'manage:suppliers', 'execute:sales'],
       STAFF: ['POS_OPERATE', 'ORDERS_CREATE', 'INVENTORY_VIEW'],
       AUDITOR: ['REPORTS_VIEW', 'AUDIT_VIEW', 'TRANSACTIONS_VIEW'],
       INTEGRATION_AGENT: ['API_INGRESS', 'WEBHOOK_PROCESS'],
       TENANT_ADMIN: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'REPORTS_VIEW', 'execute:sales', 'manage:stock', 'manage:suppliers'],
-      OWNER_OPERATOR: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'FINANCE_OPERATE', 'REPORTS_VIEW'],
+      OWNER_OPERATOR: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'FINANCE_OPERATE', 'REPORTS_VIEW', 'execute:sales', 'manage:stock', 'manage:suppliers', 'read:inventory', 'write:inventory'],
       SCHOOL_PRINCIPAL: ['attendance:write', 'finance:receive', 'display:manage', 'REPORTS_VIEW', 'read:students', 'write:students', 'manage:school_fees', 'manage:mpesa', 'manage:grades', 'write:interactive_canvas'],
       TEACHER: ['attendance:write', 'read:students', 'write:students', 'manage:grades', 'write:interactive_canvas'],
       BURSAR: ['finance:receive', 'REPORTS_VIEW', 'manage:school_fees', 'manage:mpesa'],
