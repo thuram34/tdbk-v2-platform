@@ -23,6 +23,8 @@ interface ReceiptSnapshot {
   businessName: string;
   customerName: string;
   paymentStatus: 'PAID' | 'PENDING' | 'CREDIT';
+  paymentMethod: 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+  paymentReference: string;
   lines: Array<{ name: string; code: string; quantity: number; unitPriceKes: number; lineTotalKes: number }>;
   totalAmountKes: number;
   timestamp: string;
@@ -37,6 +39,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING' | 'CREDIT'>('PAID');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT'>('CASH');
+  const [paymentReference, setPaymentReference] = useState('');
   const [saleId, setSaleId] = useState(() => `sale-${Date.now()}`);
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
@@ -149,6 +153,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         saleId,
         items: cart.map((line) => ({ inventoryRecordId: line.inventoryRecordId, quantity: line.quantity })),
         paymentStatus,
+        paymentMethod,
+        paymentReference: paymentReference.trim() || undefined,
         customerName: customerName.trim() || undefined,
       });
       const command = response?.commandResponse;
@@ -160,7 +166,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         const unitPriceKes = Number(record.attributes?.unitPrice ?? 0);
         return { name: productName(record), code: productCode(record), quantity: line.quantity, unitPriceKes, lineTotalKes: unitPriceKes * line.quantity };
       });
-      setReceiptSnapshot({ saleId: result.saleId || saleId, branchName: experience.activeBranch.name, businessName: experience.displayName, customerName: customerName.trim(), paymentStatus, lines: receiptLines, totalAmountKes: Number(result.totalAmountKes ?? cartTotal), timestamp: completedAt });
+      setReceiptSnapshot({ saleId: result.saleId || saleId, branchName: experience.activeBranch.name, businessName: experience.displayName, customerName: customerName.trim(), paymentStatus, paymentMethod, paymentReference: paymentReference.trim(), lines: receiptLines, totalAmountKes: Number(result.totalAmountKes ?? cartTotal), timestamp: completedAt });
       setTransactionResult({
         status: 'SUCCESS',
         message: paymentStatus === 'PAID'
@@ -175,6 +181,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
       });
       setCart([]);
       setCustomerName('');
+      setPaymentReference('');
       setSaleId(`sale-${Date.now()}`);
       await loadInventory();
     } catch (error: any) {
@@ -246,7 +253,20 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
             <div className='rounded-xl bg-neutral-950 p-4 text-white'><div className='text-xs text-neutral-400'>Total payable</div><div className='mt-1 text-3xl font-bold tabular-nums'>{kes(cartTotal)}</div><div className='mt-2 text-xs text-neutral-400'>{cart.reduce((sum, line) => sum + line.quantity, 0)} unit(s) · {cart.length} product line(s)</div></div>
             <form onSubmit={handleSale} className='space-y-3'>
               <label className='block text-xs font-semibold text-neutral-600'>Customer name (optional)<input value={customerName} onChange={(event) => setCustomerName(event.target.value)} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm' /></label>
-              <label className='block text-xs font-semibold text-neutral-600'>Payment state<select value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value as 'PAID' | 'PENDING' | 'CREDIT')} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm'><option value='PAID'>Paid — cash / card already received</option><option value='PENDING'>Pending — awaiting payment verification</option><option value='CREDIT'>Credit — approved customer account</option></select></label>
+              <label className='block text-xs font-semibold text-neutral-600'>Payment method
+                <select value={paymentMethod} onChange={(event) => {
+                  const method = event.target.value as 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+                  setPaymentMethod(method);
+                  setPaymentStatus(method === 'MPESA' ? 'PENDING' : method === 'CREDIT' ? 'CREDIT' : 'PAID');
+                  setPaymentReference('');
+                }} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm'>
+                  <option value='CASH'>Cash</option><option value='MPESA'>M-Pesa — pending verification</option><option value='CARD'>Card — confirmed at terminal</option><option value='BANK_TRANSFER'>Bank transfer — confirmed</option><option value='CREDIT'>Approved customer credit</option>
+                </select>
+              </label>
+              {paymentMethod === 'MPESA' && <label className='block text-xs font-semibold text-neutral-600'>M-Pesa reference (optional; not proof of payment)
+                <input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} maxLength={120} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm' />
+                <span className='mt-1 block text-[11px] font-normal text-amber-700'>The sale remains pending until a verified Daraja callback or reconciliation confirms payment.</span>
+              </label>}
               <button type='submit' disabled={isProcessing || isLoadingInventory || cart.length === 0} className='flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 py-3 text-sm font-bold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40'>
                 {isProcessing ? <><RefreshCw className='h-4 w-4 animate-spin' /> Committing sale…</> : <><Send className='h-4 w-4' /> Complete sale</>}
               </button>
@@ -291,7 +311,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
           ))}
         </div>
         <div className='mt-2 flex justify-between text-sm font-bold'><span>TOTAL KES</span><span>{receiptSnapshot.totalAmountKes.toFixed(2)}</span></div>
-        <div className='mt-2 text-center'><div>Payment: {receiptSnapshot.paymentStatus}</div><div className='mt-3 border-t border-dashed border-black pt-2'>Thank you for shopping with us</div></div>
+        <div className='mt-2 text-center'><div>Payment: {receiptSnapshot.paymentMethod} / {receiptSnapshot.paymentStatus}</div>
+          {receiptSnapshot.paymentReference && <div>Reference: {receiptSnapshot.paymentReference}</div>}<div className='mt-3 border-t border-dashed border-black pt-2'>Thank you for shopping with us</div></div>
       </div>
       </>
     )}
