@@ -305,6 +305,60 @@ describe('SaleTransactionService', () => {
     expect(stock.attributes.quantityOnHand).toBe(9);
   });
 
+  it('SALE_11: completes a multi-item cart with all stock reads before transactional writes', async () => {
+    await seedInventory(10, 100);
+    await firestoreClient.set(
+      `/tenants/${tenantId}/entities/stock_control/records/stock_item_002`,
+      {
+        id: 'stock_item_002',
+        entityType: 'stock_control',
+        primaryIdentifier: 'TEST-002',
+        secondaryIdentifier: 'Second Product',
+        status: 'ACTIVE',
+        branchId,
+        attributes: {
+          quantityOnHand: 5,
+          unitPrice: 200,
+          unitCostKes: 100,
+          skuCode: 'TEST-002',
+          itemName: 'Second Product',
+        },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    );
+
+    const result = await saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_011',
+      items: [
+        { inventoryRecordId, quantity: 2 },
+        { inventoryRecordId: 'stock_item_002', quantity: 1 },
+      ],
+      paymentStatus: 'PAID',
+      paymentMethod: 'CASH',
+    });
+
+    expect(result.totalAmountKes).toBe(400);
+    expect(result.totalCostKes).toBe(220);
+    expect(result.grossProfitKes).toBe(180);
+    const firstStock: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/${inventoryRecordId}`,
+    );
+    const secondStock: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/stock_item_002`,
+    );
+    expect(firstStock.attributes.quantityOnHand).toBe(8);
+    expect(secondStock.attributes.quantityOnHand).toBe(4);
+    const firstMovement: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_movements/records/sale_sale_011_${inventoryRecordId}`,
+    );
+    const secondMovement: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_movements/records/sale_sale_011_stock_item_002`,
+    );
+    expect(firstMovement.attributes.quantity).toBe(2);
+    expect(secondMovement.attributes.quantity).toBe(1);
+  });
+
   it('SALE_02: insufficient stock rolls back stock, sale and outbox', async () => {
     await seedInventory(1, 100);
 
