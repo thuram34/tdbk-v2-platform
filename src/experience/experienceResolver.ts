@@ -269,6 +269,23 @@ export class ExperienceResolver {
           if (reorderLevel !== undefined && (!Number.isSafeInteger(reorderLevel) || Number(reorderLevel) < 0)) {
             throw new KernelError('VALIDATION_ERROR', 'Reorder level must be a non-negative whole number.', 400, context.requestId);
           }
+          const skuCode = String(attributes.skuCode).trim().toLowerCase();
+          const barcode = String(attributes.barcode || '').trim();
+          const existingProducts = await entityEngine.listPersistentRecords(
+            context,
+            req.targetDbkId,
+            'stock_control',
+            activeBranchId,
+          );
+          const duplicateProduct = existingProducts.find((product) => {
+            if (product.id === submittedRecord.id) return false;
+            const existingSku = String(product.attributes?.skuCode || '').trim().toLowerCase();
+            const existingBarcode = String(product.attributes?.barcode || '').trim();
+            return existingSku === skuCode || (barcode.length > 0 && existingBarcode === barcode);
+          });
+          if (duplicateProduct) {
+            throw new KernelError('VALIDATION_ERROR', 'SKU or barcode already exists in this branch.', 409, context.requestId);
+          }
           submittedRecord = { ...submittedRecord, branchId: activeBranchId };
         }
         await entityEngine.savePersistentRecord(context, req.targetDbkId, String(capabilityId), submittedRecord);
