@@ -223,6 +223,35 @@ describe('SaleTransactionService', () => {
     expect(outbox?.causationId).toBe(context.requestId);
   });
 
+  it('SALE_07: records M-Pesa as pending until a verified callback is reconciled', async () => {
+    await seedInventory(10, 100);
+    await saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_007',
+      items: [{ inventoryRecordId, quantity: 1 }],
+      paymentStatus: 'PENDING',
+      paymentMethod: 'MPESA',
+      paymentReference: 'QWERTY123',
+    });
+
+    const sale: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/sales_counter/records/sale_007`,
+    );
+    expect(sale.attributes.paymentMethod).toBe('MPESA');
+    expect(sale.attributes.paymentStatus).toBe('PENDING');
+    expect(sale.attributes.paymentReference).toBe('QWERTY123');
+  });
+
+  it('SALE_08: rejects M-Pesa payment marked paid without callback verification', async () => {
+    await seedInventory(10, 100);
+    await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_008',
+      items: [{ inventoryRecordId, quantity: 1 }],
+      paymentStatus: 'PAID',
+      paymentMethod: 'MPESA',
+      paymentReference: 'UNVERIFIED123',
+    })).rejects.toThrow(/verified payment callback/i);
+  });
+
   it('SALE_02: insufficient stock rolls back stock, sale and outbox', async () => {
     await seedInventory(1, 100);
 
