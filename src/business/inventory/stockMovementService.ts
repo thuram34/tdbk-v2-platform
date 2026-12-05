@@ -210,6 +210,14 @@ export class StockMovementService {
         destinationAfter = readQuantity(destination, context.requestId) + input.quantity;
       }
 
+      const quantityReserved = Number(source.attributes?.quantityReserved ?? 0);
+      if (!Number.isSafeInteger(quantityReserved) || quantityReserved < 0 || quantityReserved > sourceBefore) {
+        fail('Inventory item has an invalid reserved stock balance.', context.requestId);
+      }
+      if (sourceAfter < quantityReserved) {
+        throw new KernelError('CONFLICT', `Stock movement would reduce available stock below the ${quantityReserved} units reserved for online orders.`, 409, context.requestId);
+      }
+
       if (sourceAfter < 0) {
         throw new KernelError('CONFLICT', `Insufficient stock: requested ${input.quantity}, available ${sourceBefore}.`, 409, context.requestId);
       }
