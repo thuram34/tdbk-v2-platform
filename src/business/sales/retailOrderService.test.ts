@@ -143,6 +143,25 @@ describe('RetailOrderService', () => {
     expect(movement.attributes.reference).toBe('web_order_006');
   });
 
+  it('requires recorded cash before pickup completion and consumes reserved stock at collection', async () => {
+    await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
+      orderId: 'web_order_pickup_cash', items: [{ inventoryRecordId: productId, quantity: 2 }],
+      customerName: 'Pickup Customer', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+    });
+    for (const status of ['ACCEPTED', 'PICKING', 'PACKED', 'READY'] as const) {
+      await retailOrderService.transitionOrder(makeContext(), tenantId, 'web_order_pickup_cash', status);
+    }
+    await expect(retailOrderService.transitionOrder(makeContext(), tenantId, 'web_order_pickup_cash', 'COMPLETED'))
+      .rejects.toThrow(/payment has been received/i);
+    await retailOrderService.recordCashPayment(makeContext(), tenantId, 'web_order_pickup_cash');
+    expect(await retailOrderService.recordCashPayment(makeContext(), tenantId, 'web_order_pickup_cash'))
+      .toMatchObject({ paymentStatus: 'PAID', idempotent: true });
+    await retailOrderService.transitionOrder(makeContext(), tenantId, 'web_order_pickup_cash', 'COMPLETED');
+    const stock: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${productId}`);
+    expect(stock.attributes.quantityOnHand).toBe(8);
+    expect(stock.attributes.quantityReserved).toBe(0);
+  });
+
   it('rejects dispatch before the order is packed and ready', async () => {
     await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
       orderId: 'web_order_007', items: [{ inventoryRecordId: productId, quantity: 1 }],
