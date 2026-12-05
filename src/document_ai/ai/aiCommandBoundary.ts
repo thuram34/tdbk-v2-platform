@@ -387,22 +387,22 @@ export class AiCommandBoundary {
     // A failed authorization must never leave a proposal stranded in EXECUTING.
     switch (proposal.proposalType) {
       case 'PROPOSE_ADMIT_STUDENT':
-        if (!rbacEngine.hasPermission(ctx.principal, 'school:write') && !ctx.principal.isMaster) {
+        if (!rbacEngine.hasPermission(ctx.principal, 'school:write')) {
           throw new KernelError('AUTHORIZATION_ERROR', 'Permission school:write required', 403, ctx.requestId);
         }
         break;
       case 'PROPOSE_BOOK_WAYBILL':
-        if (!rbacEngine.hasPermission(ctx.principal, 'waybill:write') && !ctx.principal.isMaster) {
+        if (!rbacEngine.hasPermission(ctx.principal, 'waybill:write')) {
           throw new KernelError('AUTHORIZATION_ERROR', 'Permission waybill:write required', 403, ctx.requestId);
         }
         break;
       case 'PROPOSE_RECORD_PAYMENT':
-        if (!rbacEngine.hasPermission(ctx.principal, 'finance:receive') && !ctx.principal.isMaster) {
+        if (!rbacEngine.hasPermission(ctx.principal, 'finance:receive')) {
           throw new KernelError('AUTHORIZATION_ERROR', 'Permission finance:receive required', 403, ctx.requestId);
         }
         break;
       case 'PROPOSE_RECONCILE_TRANSACTION':
-        if (!rbacEngine.hasPermission(ctx.principal, 'mpesa:reconcile') && !ctx.principal.isMaster) {
+        if (!rbacEngine.hasPermission(ctx.principal, 'mpesa:reconcile')) {
           throw new KernelError('AUTHORIZATION_ERROR', 'Permission mpesa:reconcile required', 403, ctx.requestId);
         }
         break;
