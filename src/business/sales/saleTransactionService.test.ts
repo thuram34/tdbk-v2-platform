@@ -206,6 +206,7 @@ describe('SaleTransactionService', () => {
     expect(sale).not.toBeNull();
     expect(sale.attributes.totalAmountKes).toBe(200);
     expect(sale.attributes.paymentStatus).toBe('PAID');
+    expect(sale.attributes.paymentMethod).toBe('CASH');
     expect(sale.branchId).toBe(branchId);
 
     const outbox = await outboxRepository.getOutbox(
