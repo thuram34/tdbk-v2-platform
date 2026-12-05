@@ -79,15 +79,19 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Persist numeric schema fields as numbers, not HTML input strings. The
-    // authoritative POS transaction service validates numeric stock and prices.
-    const normalizedAttributes = Object.fromEntries(fields.map((field) => {
-      const value = formData[field.key];
-      if (value === '' || value === undefined || value === null) return [field.key, value];
-      if (field.type === 'number' || field.type === 'currency') return [field.key, Number(value)];
-      return [field.key, value];
-    }));
+    // Preserve stock quantities through the stock ledger, never by editing a product form.
     const existingRecord = editingRecordId ? records.find((record) => record.id === editingRecordId) : undefined;
+    const normalizedAttributes = Object.fromEntries(fields
+      .filter((field) => !(isStockControl && field.key === 'quantityOnHand'))
+      .map((field) => {
+        const value = formData[field.key];
+        if (value === '' || value === undefined || value === null) return [field.key, value];
+        if (field.type === 'number' || field.type === 'currency') return [field.key, Number(value)];
+        return [field.key, value];
+      }));
+    if (isStockControl) {
+      normalizedAttributes.quantityOnHand = Number(existingRecord?.attributes?.quantityOnHand ?? 0);
+    }
     const primaryId = normalizedAttributes[fields[0]?.key] || `ID-${Date.now().toString().slice(-4)}`;
     const secondaryId = normalizedAttributes[fields[1]?.key] || '';
     const now = new Date().toISOString();
@@ -411,7 +415,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
             <form onSubmit={handleCreateSubmit} className="space-y-3">
               {createError && <div role='alert' className='rounded border border-rose-800 bg-rose-950/40 p-3 text-xs text-rose-300'>{createError}</div>}
-              {fields.map((f) => (
+              {fields.filter((f) => !(isStockControl && f.key === 'quantityOnHand')).map((f) => (
                 <div key={f.key}>
                   <label className="block text-[11px] font-mono text-neutral-400 mb-1">
                     {f.label} {f.required && <span className="text-red-400">*</span>}
@@ -421,7 +425,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                     min={f.type === 'number' || f.type === 'currency' ? 0 : undefined}
                     step={f.key === 'quantityOnHand' || f.key === 'reorderLevel' ? 1 : 'any'}
                     required={f.required}
-                    disabled={Boolean(editingRecordId) && isStockControl && (f.key === 'quantityOnHand' || f.key === 'skuCode')}
+                    disabled={Boolean(editingRecordId) && isStockControl && (f.key === 'skuCode' || f.key === 'unitOfMeasure')}
                     value={formData[f.key] || ''}
                     onChange={(e) => setFormData({ ...formData, [f.key]: e.target.value })}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
