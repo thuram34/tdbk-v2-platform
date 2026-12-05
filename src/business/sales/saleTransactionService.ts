@@ -24,6 +24,8 @@ export interface ExecuteSaleInput {
 export interface ExecuteSaleResult {
   saleId: string;
   totalAmountKes: number;
+  totalCostKes?: number;
+  grossProfitKes?: number;
   currency: 'KES';
   status: 'COMPLETED';
   idempotent: boolean;
@@ -205,6 +207,8 @@ export class SaleTransactionService {
       const lines: Array<Record<string, unknown>> = [];
       const stockMovementIds: string[] = [];
       let totalAmountKes = 0;
+      let totalCostKes = 0;
+      let allCostsCaptured = true;
 
       /*
        * Every inventory read happens INSIDE the same Firestore
@@ -249,6 +253,13 @@ export class SaleTransactionService {
           attributes.unitPrice,
           'unitPrice',
         );
+        const unitCostValue = attributes.unitCostKes;
+        const unitCostKes = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
+          ? null
+          : asNumber(unitCostValue, 'unitCostKes');
+        if (unitCostKes !== null && unitCostKes < 0) {
+          fail(`Inventory item '${inventoryRecordId}' has invalid unitCostKes.`, context.requestId);
+        }
 
         if (
           !Number.isInteger(quantityOnHand) ||
@@ -276,6 +287,13 @@ export class SaleTransactionService {
 
         const lineTotal = quantity * unitPrice;
         totalAmountKes += lineTotal;
+        const lineCostKes = unitCostKes === null ? null : quantity * unitCostKes;
+        const lineGrossProfitKes = lineCostKes === null ? null : lineTotal - lineCostKes;
+        if (lineCostKes === null) {
+          allCostsCaptured = false;
+        } else {
+          totalCostKes += lineCostKes;
+        }
 
         lines.push({
           inventoryRecordId,
@@ -288,7 +306,10 @@ export class SaleTransactionService {
             inventory.primaryIdentifier,
           quantity,
           unitPriceKes: unitPrice,
+          unitCostKes,
+          lineCostKes,
           lineTotalKes: lineTotal,
+          grossProfitKes: lineGrossProfitKes,
         });
 
         const updatedInventory: ExperienceEntityRecord = {
@@ -350,6 +371,8 @@ export class SaleTransactionService {
         attributes: {
           items: lines,
           totalAmountKes,
+          totalCostKes: allCostsCaptured ? totalCostKes : null,
+          grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
           currency: 'KES',
           paymentStatus,
           paymentMethod,
@@ -390,6 +413,8 @@ export class SaleTransactionService {
             branchId,
             items: lines,
             totalAmountKes,
+            totalCostKes: allCostsCaptured ? totalCostKes : null,
+            grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
             currency: 'KES',
             paymentStatus,
             paymentMethod,
@@ -409,6 +434,8 @@ export class SaleTransactionService {
       return {
         saleId: input.saleId,
         totalAmountKes,
+        totalCostKes: allCostsCaptured ? totalCostKes : undefined,
+        grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : undefined,
         currency: 'KES',
         status: 'COMPLETED',
         idempotent: false,
