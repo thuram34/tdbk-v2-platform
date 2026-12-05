@@ -214,6 +214,12 @@ export class SaleTransactionService {
           if (existingAttributes.paymentMethod && existingAttributes.paymentMethod !== paymentMethod) {
             fail('This sale ID has already been committed with a different payment method.', context.requestId);
           }
+          if (existingAttributes.paymentStatus && existingAttributes.paymentStatus !== paymentStatus) {
+            fail('This sale ID has already been committed with a different payment status.', context.requestId);
+          }
+          if (existingAttributes.paymentReference && existingAttributes.paymentReference !== paymentReference) {
+            fail('This sale ID has already been committed with a different payment reference.', context.requestId);
+          }
         }
 
         return {
