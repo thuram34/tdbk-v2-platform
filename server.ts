@@ -1384,6 +1384,72 @@ async function startServer() {
 
 
   // -------------------------------------------------------------
+  // RETAIL ONLINE ORDERS — staff-authorized branch operations
+  // -------------------------------------------------------------
+  app.get('/api/experience/orders/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.query.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      await masterAuthority.assertTenantAuthority(context.principal, dbkId, 'READ_ENTITY_RECORDS', context.requestId);
+      if (!context.branchContext?.branchId) {
+        throw new KernelError('VALIDATION_ERROR', 'An active branch is required to view online orders.', 400, context.requestId);
+      }
+      if (!context.principal.isMaster && !(context.principal.permissions || []).includes('execute:sales')) {
+        throw new KernelError('AUTHORIZATION_ERROR', 'Online order access requires execute:sales permission.', 403, context.requestId);
+      }
+      const records = await entityEngine.listPersistentRecords(context, dbkId, 'retail_orders', context.branchContext.branchId);
+      return res.json({ status: 'SUCCESS', records });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load online orders.' } });
+    }
+  });
+
+  app.post('/api/experience/orders/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      const result = await retailOrderService.createOnlineOrder(context, dbkId, req.body);
+      return res.status(201).json({ status: 'SUCCESS', order: result });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : 'Unable to create online order.' } });
+    }
+  });
+
+  app.patch('/api/experience/orders/:dbkId/:orderId/status', async (req: Request, res: Response) => {
+    try {
+      const { dbkId, orderId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      const result = await retailOrderService.transitionOrder(context, dbkId, orderId, req.body?.status);
+      return res.json({ status: 'SUCCESS', order: result });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : 'Unable to update online order.' } });
+    }
+  });
+
+  // -------------------------------------------------------------
   // ROLE-BASED COHERENCE ENGINE (RBCE) ENDPOINTS
   // CORE: ONE BUSINESS. ONE SHARED REALITY. DIFFERENT ROLES. DIFFERENT EXPERIENCES.
   // -------------------------------------------------------------
