@@ -1,142 +1,166 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { DbkExperienceResolved, ExperienceEntityRecord } from '../../experience/types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { DbkExperienceResolved, ExperienceEntityRecord } from '../../experience/types';
 import { useAuth } from '../../client/AuthContext';
-import { AlertCircle, CheckCircle, Package, RefreshCw, Send, ShoppingCart } from 'lucide-react';
+import { AlertCircle, CheckCircle, Package, Plus, RefreshCw, ScanLine, Send, ShoppingCart, Trash2 } from 'lucide-react';
 
 interface OperationalFlowViewProps {
   experience: DbkExperienceResolved;
   capabilityId: string;
   onDispatchCommand: (commandType: string, payload: Record<string, unknown>) => Promise<any>;
 }
+interface CartLine { inventoryRecordId: string; quantity: number; }
+interface TransactionResult {
+  status: 'SUCCESS' | 'FAILED';
+  message: string;
+  saleId: string;
+  totalAmountKes?: number;
+  eventId?: string;
+  timestamp: string;
+}
+const kes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({
-  experience,
-  capabilityId,
-  onDispatchCommand,
-}) => {
+export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experience, capabilityId, onDispatchCommand }) => {
   const { getIdToken } = useAuth();
   const [inventoryRecords, setInventoryRecords] = useState<ExperienceEntityRecord[]>([]);
-  const [inventoryRecordId, setInventoryRecordId] = useState('');
-  const [quantity, setQuantity] = useState('1');
+  const [scanCode, setScanCode] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [cart, setCart] = useState<CartLine[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING' | 'CREDIT'>('PAID');
   const [saleId, setSaleId] = useState(() => `sale-${Date.now()}`);
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [transactionResult, setTransactionResult] = useState<any>(null);
+  const [transactionResult, setTransactionResult] = useState<TransactionResult | null>(null);
+  const isSalesCounter = capabilityId === 'sales_counter' || capabilityId === 'barcode_pos';
 
-  const isSalesCounter = capabilityId === 'sales_counter';
+  const loadInventory = useCallback(async () => {
+    setIsLoadingInventory(true);
+    setInventoryError(null);
+    try {
+      const idToken = await getIdToken();
+      if (!idToken) throw new Error('Your session has expired. Sign in again.');
+      const response = await fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error?.message || 'Unable to load stock for this branch.');
+      const records = Array.isArray(data.records) ? data.records as ExperienceEntityRecord[] : [];
+      setInventoryRecords(records);
+      setSelectedProductId((current) => current && records.some((record) => record.id === current) ? current : records[0]?.id || '');
+    } catch (error: any) {
+      setInventoryRecords([]);
+      setSelectedProductId('');
+      setInventoryError(error?.message || 'Unable to load inventory.');
+    } finally {
+      setIsLoadingInventory(false);
+    }
+  }, [experience.dbkId, getIdToken]);
 
   useEffect(() => {
-    if (!isSalesCounter) return;
+    if (isSalesCounter) void loadInventory();
+  }, [isSalesCounter, loadInventory, experience.activeBranch.branchId]);
 
-    let cancelled = false;
+  const inventoryById = useMemo(() => new Map(inventoryRecords.map((record) => [record.id, record])), [inventoryRecords]);
+  const productName = (record: ExperienceEntityRecord) => {
+    const attrs = record.attributes || {};
+    return String(attrs.itemName || attrs.productName || record.secondaryIdentifier || record.primaryIdentifier);
+  };
+  const productCode = (record: ExperienceEntityRecord) => {
+    const attrs = record.attributes || {};
+    return String(attrs.skuCode || attrs.sku || record.primaryIdentifier || '');
+  };
+  const productBarcode = (record: ExperienceEntityRecord) => {
+    const attrs = record.attributes || {};
+    return String(attrs.barcode || attrs.barcodeValue || attrs.ean || '');
+  };
 
-    const loadInventory = async () => {
-      setIsLoadingInventory(true);
-      setInventoryError(null);
+  const addToCart = (recordId: string) => {
+    const record = inventoryById.get(recordId);
+    if (!record) { setInventoryError('Select a valid product from this branch.'); return; }
+    const available = Number(record.attributes?.quantityOnHand ?? 0);
+    const current = cart.find((line) => line.inventoryRecordId === recordId)?.quantity ?? 0;
+    if (available <= current) { setInventoryError(`No additional stock available for ${productName(record)}.`); return; }
+    setInventoryError(null);
+    setCart((lines) => {
+      const existing = lines.find((line) => line.inventoryRecordId === recordId);
+      return existing
+        ? lines.map((line) => line.inventoryRecordId === recordId ? { ...line, quantity: line.quantity + 1 } : line)
+        : [...lines, { inventoryRecordId: recordId, quantity: 1 }];
+    });
+    setTransactionResult(null);
+  };
 
-      try {
-        const idToken = await getIdToken();
-        if (!idToken) throw new Error('Your session has expired. Please sign in again.');
+  const handleScan = (event: React.FormEvent) => {
+    event.preventDefault();
+    const code = scanCode.trim().toLowerCase();
+    if (!code) return;
+    const match = inventoryRecords.find((record) => [productBarcode(record), productCode(record), String(record.primaryIdentifier || '')]
+      .some((value) => value.trim().toLowerCase() === code));
+    if (!match) {
+      setInventoryError(`No product matches barcode / SKU "${scanCode.trim()}".`);
+      setScanCode('');
+      return;
+    }
+    addToCart(match.id);
+    setScanCode('');
+  };
 
-        const response = await fetch(
-          `/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control`,
-          { headers: { Authorization: `Bearer ${idToken}` } },
-        );
+  const updateQuantity = (recordId: string, raw: string) => {
+    const quantity = Number(raw);
+    const record = inventoryById.get(recordId);
+    if (!record || !Number.isSafeInteger(quantity) || quantity < 1) return;
+    const available = Number(record.attributes?.quantityOnHand ?? 0);
+    if (quantity > available) { setInventoryError(`Only ${available} units are available for ${productName(record)}.`); return; }
+    setInventoryError(null);
+    setCart((lines) => lines.map((line) => line.inventoryRecordId === recordId ? { ...line, quantity } : line));
+  };
 
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.error?.message || 'Unable to load inventory for this branch.');
-        }
+  const cartTotal = cart.reduce((total, line) => {
+    const record = inventoryById.get(line.inventoryRecordId);
+    return total + line.quantity * Number(record?.attributes?.unitPrice ?? 0);
+  }, 0);
 
-        const records = Array.isArray(data.records) ? data.records : [];
-        if (!cancelled) {
-          setInventoryRecords(records);
-          setInventoryRecordId((current) =>
-            current && records.some((record: ExperienceEntityRecord) => record.id === current)
-              ? current
-              : records[0]?.id || '',
-          );
-        }
-      } catch (error: any) {
-        if (!cancelled) {
-          setInventoryRecords([]);
-          setInventoryRecordId('');
-          setInventoryError(error?.message || 'Unable to load inventory.');
-        }
-      } finally {
-        if (!cancelled) setIsLoadingInventory(false);
+  const handleSale = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (cart.length === 0) { setInventoryError('Scan or add at least one product before checkout.'); return; }
+    for (const line of cart) {
+      const record = inventoryById.get(line.inventoryRecordId);
+      if (!record || line.quantity > Number(record.attributes?.quantityOnHand ?? 0)) {
+        setInventoryError('Stock changed or is insufficient. Refresh inventory and review the cart.');
+        return;
       }
-    };
-
-    void loadInventory();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [experience.dbkId, experience.activeBranch.branchId, getIdToken, isSalesCounter]);
-
-  const selectedInventory = useMemo(
-    () => inventoryRecords.find((record) => record.id === inventoryRecordId),
-    [inventoryRecords, inventoryRecordId],
-  );
-
-  const availableQuantity = Number(selectedInventory?.attributes?.quantityOnHand ?? 0);
-  const unitPrice = Number(selectedInventory?.attributes?.unitPrice ?? 0);
-  const requestedQuantity = Number(quantity);
-  const estimatedTotal = Number.isInteger(requestedQuantity) && requestedQuantity > 0
-    ? requestedQuantity * unitPrice
-    : 0;
-
-  const handleSale = async (e: React.FormEvent) => {
-    e.preventDefault();
+    }
     setIsProcessing(true);
     setTransactionResult(null);
-
     try {
-      if (!inventoryRecordId) throw new Error('Select an inventory item before completing the sale.');
-      if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
-        throw new Error('Quantity must be a positive whole number.');
-      }
-      if (requestedQuantity > availableQuantity) {
-        throw new Error(`Only ${availableQuantity} units are available for this branch.`);
-      }
-
-      const res = await onDispatchCommand('EXECUTE_SALE', {
+      const response = await onDispatchCommand('EXECUTE_SALE', {
         saleId,
-        items: [{ inventoryRecordId: inventoryRecordId.trim(), quantity: requestedQuantity }],
+        items: cart.map((line) => ({ inventoryRecordId: line.inventoryRecordId, quantity: line.quantity })),
         paymentStatus,
         customerName: customerName.trim() || undefined,
       });
-
-      const commandResponse = res?.commandResponse;
-      const result = commandResponse?.result || {};
-      const succeeded = commandResponse?.success === true;
-
+      const command = response?.commandResponse;
+      const result = command?.result || {};
+      if (command?.success !== true) throw new Error(command?.error?.message || 'Sale was not accepted by the TDBK runtime.');
       setTransactionResult({
-        status: succeeded ? 'SUCCESS' : 'FAILED',
-        message: succeeded
-          ? 'Sale completed and committed by the TDBK runtime.'
-          : (commandResponse?.error?.message || 'Sale was not accepted'),
+        status: 'SUCCESS',
+        message: paymentStatus === 'PAID'
+          ? 'Sale committed. Payment was recorded as paid.'
+          : paymentStatus === 'PENDING'
+            ? 'Sale committed. Payment remains pending verification.'
+            : 'Sale committed to the approved-credit workflow; reconcile the receivable.',
         saleId: result.saleId || saleId,
         totalAmountKes: result.totalAmountKes,
-        idempotent: result.idempotent,
         eventId: result.eventId,
-        timestamp: commandResponse?.serverTimestamp || new Date().toISOString(),
+        timestamp: command.serverTimestamp || new Date().toISOString(),
       });
-
-      if (succeeded && !result.idempotent) {
-        setSaleId(`sale-${Date.now()}`);
-      }
+      setCart([]);
+      setCustomerName('');
+      setSaleId(`sale-${Date.now()}`);
+      await loadInventory();
     } catch (error: any) {
-      setTransactionResult({
-        status: 'FAILED',
-        message: error?.message || 'Sale could not be authorized',
-        saleId,
-        timestamp: new Date().toISOString(),
-      });
+      setTransactionResult({ status: 'FAILED', message: error?.message || 'Sale could not be completed.', saleId, timestamp: new Date().toISOString() });
     } finally {
       setIsProcessing(false);
     }
@@ -144,89 +168,78 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({
 
   return (
     <div className='space-y-6'>
-      <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-5'>
-        <div className='flex items-center space-x-2'>
-          <span className='rounded border border-emerald-500/30 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-emerald-400'>OPERATIONAL FLOW</span>
-          <span className='rounded bg-neutral-800 px-2 py-0.5 text-[10px] font-mono font-bold text-neutral-300'>{experience.activeBranch.name}</span>
+      <div className='rounded-2xl border border-neutral-800 bg-neutral-950 p-5 text-white'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300'>Retail POS</span>
+          <span className='rounded bg-neutral-800 px-2 py-1 text-[10px] font-semibold text-neutral-300'>{experience.activeBranch.name}</span>
         </div>
-        <h1 className='mt-2 text-xl font-bold text-white'>{capabilityId.replace(/_/g, ' ').toUpperCase()} Terminal</h1>
-        <p className='mt-1 text-xs text-neutral-400'>Live branch inventory feeds the command. The server remains authoritative for authorization, stock, sale persistence and audit/outbox.</p>
+        <h1 className='mt-2 text-2xl font-bold'>Supermarket checkout</h1>
+        <p className='mt-1 text-xs text-neutral-400'>Barcode / SKU scanning · Multi-item cart · Server-authoritative stock and sale commit</p>
       </div>
 
       {!isSalesCounter ? (
-        <div className='rounded-lg border border-amber-800/60 bg-amber-950/20 p-6 text-sm text-amber-200'>
-          <div className='flex items-start gap-3'><AlertCircle className='mt-0.5 h-5 w-5 shrink-0' /><div>
-            <p className='font-semibold'>This operational surface is not wired to an executable command yet.</p>
-            <p className='mt-1 text-xs leading-5 text-amber-300/80'>The UI will not fabricate provider execution. The implemented transaction path currently supports the Sales Counter through EXECUTE_SALE.</p>
-          </div></div>
-        </div>
+        <div className='rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800'>This operational surface is not connected to a supported command.</div>
       ) : (
-        <div className='grid grid-cols-1 gap-6 md:grid-cols-3'>
-          <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-5 md:col-span-2'>
-            <h2 className='mb-4 flex items-center space-x-2 text-sm font-bold text-white'><ShoppingCart className='h-4 w-4 text-emerald-400' /><span>Complete Sale</span></h2>
-
-            {inventoryError && (
-              <div className='mb-4 rounded border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300'>
-                {inventoryError}
-              </div>
-            )}
-
-            <form onSubmit={handleSale} className='space-y-4'>
-              <div>
-                <label className='mb-1 block text-[11px] font-mono text-neutral-400'>Inventory Item</label>
-                <select
-                  required
-                  disabled={isLoadingInventory || inventoryRecords.length === 0 || isProcessing}
-                  value={inventoryRecordId}
-                  onChange={(e) => setInventoryRecordId(e.target.value)}
-                  className='w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none disabled:opacity-50'
-                >
-                  <option value=''>{isLoadingInventory ? 'Loading branch inventory…' : 'Select inventory item'}</option>
-                  {inventoryRecords.map((record) => {
-                    const attrs = record.attributes || {};
-                    return (
-                      <option key={record.id} value={record.id}>
-                        {String(attrs.itemName || record.secondaryIdentifier || record.primaryIdentifier)} · {String(attrs.skuCode || record.primaryIdentifier)} · {String(attrs.quantityOnHand ?? 0)} available
-                      </option>
-                    );
+        <div className='grid grid-cols-1 gap-5 xl:grid-cols-3'>
+          <section className='space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 xl:col-span-2'>
+            <div className='flex items-center justify-between gap-3'>
+              <h2 className='flex items-center gap-2 font-bold'><ScanLine className='h-5 w-5' /> Scan products</h2>
+              <button type='button' onClick={() => void loadInventory()} disabled={isLoadingInventory || isProcessing} className='inline-flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-semibold hover:bg-neutral-50 disabled:opacity-50'>
+                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingInventory ? 'animate-spin' : ''}`} /> Refresh stock
+              </button>
+            </div>
+            {inventoryError && <div role='alert' className='rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700'>{inventoryError}</div>}
+            <form onSubmit={handleScan} className='flex gap-2'>
+              <input autoFocus value={scanCode} onChange={(event) => setScanCode(event.target.value)} placeholder='Scan barcode or enter SKU, then press Enter' disabled={isLoadingInventory || isProcessing} className='min-w-0 flex-1 rounded-xl border border-neutral-300 px-4 py-3 text-sm outline-none focus:border-neutral-900' />
+              <button type='submit' disabled={!scanCode.trim() || isLoadingInventory || isProcessing} className='rounded-xl bg-neutral-950 px-4 py-3 text-sm font-bold text-white disabled:opacity-40'>Add</button>
+            </form>
+            <div className='flex gap-2'>
+              <select value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)} disabled={isLoadingInventory || inventoryRecords.length === 0 || isProcessing} className='min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm'>
+                <option value=''>Choose product manually</option>
+                {inventoryRecords.map((record) => <option key={record.id} value={record.id}>{productName(record)} · {productCode(record)} · {Number(record.attributes?.quantityOnHand ?? 0)} in stock</option>)}
+              </select>
+              <button type='button' onClick={() => selectedProductId && addToCart(selectedProductId)} disabled={!selectedProductId || isProcessing} className='inline-flex items-center gap-2 rounded-xl border border-neutral-300 px-3 py-2.5 text-sm font-semibold hover:bg-neutral-50 disabled:opacity-40'><Plus className='h-4 w-4' /> Add item</button>
+            </div>
+            <div className='overflow-x-auto rounded-xl border border-neutral-200'>
+              <table className='w-full min-w-[540px] text-sm'>
+                <thead className='bg-neutral-50 text-left text-xs text-neutral-500'><tr><th className='px-3 py-3'>Product</th><th className='px-3 py-3'>Price</th><th className='px-3 py-3'>Qty</th><th className='px-3 py-3 text-right'>Line total</th><th className='px-3 py-3'></th></tr></thead>
+                <tbody className='divide-y divide-neutral-100'>
+                  {cart.map((line) => {
+                    const record = inventoryById.get(line.inventoryRecordId);
+                    if (!record) return null;
+                    const price = Number(record.attributes?.unitPrice ?? 0);
+                    return <tr key={line.inventoryRecordId}>
+                      <td className='px-3 py-3'><div className='font-semibold'>{productName(record)}</div><div className='text-xs text-neutral-500'>{productCode(record)} {productBarcode(record) ? `· ${productBarcode(record)}` : ''}</div></td>
+                      <td className='px-3 py-3 tabular-nums'>{kes(price)}</td>
+                      <td className='px-3 py-3'><input aria-label={`Quantity for ${productName(record)}`} type='number' min='1' max={Number(record.attributes?.quantityOnHand ?? 0)} value={line.quantity} onChange={(event) => updateQuantity(line.inventoryRecordId, event.target.value)} disabled={isProcessing} className='w-20 rounded-lg border border-neutral-300 px-2 py-1.5 tabular-nums' /></td>
+                      <td className='px-3 py-3 text-right font-semibold tabular-nums'>{kes(price * line.quantity)}</td>
+                      <td className='px-3 py-3 text-right'><button type='button' aria-label={`Remove ${productName(record)}`} onClick={() => setCart((lines) => lines.filter((item) => item.inventoryRecordId !== line.inventoryRecordId))} disabled={isProcessing} className='rounded-lg p-2 text-rose-600 hover:bg-rose-50'><Trash2 className='h-4 w-4' /></button></td>
+                    </tr>;
                   })}
-                </select>
-              </div>
+                  {cart.length === 0 && <tr><td colSpan={5} className='px-3 py-12 text-center text-sm text-neutral-400'><Package className='mx-auto mb-2 h-6 w-6' />Scan a product to begin a sale</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-              {selectedInventory && (
-                <div className='grid grid-cols-2 gap-3 rounded border border-neutral-800 bg-neutral-950 p-3 text-[11px]'>
-                  <div><span className='text-neutral-500'>Unit price</span><div className='mt-1 font-mono font-bold text-emerald-400'>KES {unitPrice.toLocaleString()}</div></div>
-                  <div><span className='text-neutral-500'>Available</span><div className='mt-1 font-mono font-bold text-white'>{availableQuantity.toLocaleString()}</div></div>
-                </div>
-              )}
-
-              <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-                <div><label className='mb-1 block text-[11px] font-mono text-neutral-400'>Quantity</label><input type='number' min='1' max={availableQuantity || undefined} step='1' required value={quantity} onChange={(e) => setQuantity(e.target.value)} className='w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs font-mono font-bold text-emerald-400 focus:border-indigo-500 focus:outline-none' /></div>
-                <div><label className='mb-1 block text-[11px] font-mono text-neutral-400'>Estimated Total</label><div className='rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs font-mono font-bold text-white'>KES {estimatedTotal.toLocaleString()}</div></div>
-              </div>
-
-              <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-                <div><label className='mb-1 block text-[11px] font-mono text-neutral-400'>Customer Name (optional)</label><input type='text' value={customerName} onChange={(e) => setCustomerName(e.target.value)} className='w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none' /></div>
-                <div><label className='mb-1 block text-[11px] font-mono text-neutral-400'>Payment Status</label><select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'PAID' | 'PENDING' | 'CREDIT')} className='w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none'><option value='PAID'>PAID</option><option value='PENDING'>PENDING</option><option value='CREDIT'>CREDIT</option></select></div>
-              </div>
-
-              <div><label className='mb-1 block text-[11px] font-mono text-neutral-400'>Sale ID / Idempotency Key</label><input type='text' required value={saleId} onChange={(e) => setSaleId(e.target.value)} className='w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs font-mono text-white focus:border-indigo-500 focus:outline-none' /></div>
-
-              <button type='submit' disabled={isProcessing || isLoadingInventory || inventoryRecords.length === 0} className='flex w-full cursor-pointer items-center justify-center space-x-2 rounded bg-emerald-600 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50'>
-                {isProcessing ? <><RefreshCw className='h-3.5 w-3.5 animate-spin' /><span>Committing sale…</span></> : <><Send className='h-3.5 w-3.5' /><span>Complete Sale</span></>}
+          <section className='space-y-4 rounded-2xl border border-neutral-200 bg-white p-5'>
+            <h2 className='flex items-center gap-2 font-bold'><ShoppingCart className='h-5 w-5' /> Checkout</h2>
+            <div className='rounded-xl bg-neutral-950 p-4 text-white'><div className='text-xs text-neutral-400'>Total payable</div><div className='mt-1 text-3xl font-bold tabular-nums'>{kes(cartTotal)}</div><div className='mt-2 text-xs text-neutral-400'>{cart.reduce((sum, line) => sum + line.quantity, 0)} unit(s) · {cart.length} product line(s)</div></div>
+            <form onSubmit={handleSale} className='space-y-3'>
+              <label className='block text-xs font-semibold text-neutral-600'>Customer name (optional)<input value={customerName} onChange={(event) => setCustomerName(event.target.value)} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm' /></label>
+              <label className='block text-xs font-semibold text-neutral-600'>Payment state<select value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value as 'PAID' | 'PENDING' | 'CREDIT')} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm'><option value='PAID'>Paid — cash / card already received</option><option value='PENDING'>Pending — awaiting payment verification</option><option value='CREDIT'>Credit — approved customer account</option></select></label>
+              <button type='submit' disabled={isProcessing || isLoadingInventory || cart.length === 0} className='flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 py-3 text-sm font-bold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40'>
+                {isProcessing ? <><RefreshCw className='h-4 w-4 animate-spin' /> Committing sale…</> : <><Send className='h-4 w-4' /> Complete sale</>}
               </button>
             </form>
-          </div>
-
-          <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-5'>
-            <h3 className='mb-3 text-xs font-bold uppercase tracking-wider text-neutral-300 font-mono'>Transaction Status</h3>
-            {transactionResult ? (
-              <div className={'rounded border p-3.5 text-xs ' + (transactionResult.status === 'SUCCESS' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' : 'border-rose-500/30 bg-rose-500/10 text-rose-300')}>
-                <div className='flex items-center space-x-1.5 font-bold'>{transactionResult.status === 'SUCCESS' ? <CheckCircle className='h-4 w-4' /> : <AlertCircle className='h-4 w-4' />}<span>{transactionResult.status === 'SUCCESS' ? 'Sale Completed' : 'Sale Failed'}</span></div>
-                <div className='mt-2 space-y-1 font-mono text-[11px]'><div>Status: {transactionResult.message}</div><div>Sale ID: {transactionResult.saleId}</div>{transactionResult.totalAmountKes !== undefined && <div>Total: KES {Number(transactionResult.totalAmountKes).toLocaleString()}</div>}{transactionResult.eventId && <div>Event: {transactionResult.eventId}</div>}{transactionResult.idempotent !== undefined && <div>Idempotent: {String(transactionResult.idempotent)}</div>}<div>Time: {transactionResult.timestamp}</div></div>
-              </div>
-            ) : <div className='rounded border border-dashed border-neutral-800 p-6 text-center text-xs text-neutral-500'><Package className='mx-auto mb-2 h-5 w-5' />Ready for counter checkout. Inventory is loaded from the active branch; the server owns stock, sale and event truth.</div>}
-          </div>
+            {transactionResult && <div role='status' className={`rounded-xl border p-3 text-xs ${transactionResult.status === 'SUCCESS' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+              <div className='flex items-center gap-2 font-bold'>{transactionResult.status === 'SUCCESS' ? <CheckCircle className='h-4 w-4' /> : <AlertCircle className='h-4 w-4' />}{transactionResult.status === 'SUCCESS' ? 'Transaction committed' : 'Transaction failed'}</div>
+              <p className='mt-2'>{transactionResult.message}</p><p className='mt-1 font-mono'>Sale: {transactionResult.saleId}</p>
+              {transactionResult.totalAmountKes !== undefined && <p className='font-mono'>Total: {kes(Number(transactionResult.totalAmountKes))}</p>}
+              {transactionResult.eventId && <p className='font-mono'>Event: {transactionResult.eventId}</p>}
+              <p className='mt-1 text-[10px]'>{new Date(transactionResult.timestamp).toLocaleString()}</p>
+            </div>}
+          </section>
         </div>
       )}
     </div>
