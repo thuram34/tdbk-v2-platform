@@ -19,6 +19,7 @@ import {
   Bot,
   CheckCircle2,
   GitBranch,
+  LogOut,
   Menu,
   RefreshCw,
   Settings,
@@ -30,6 +31,7 @@ interface DbkShellProps {
   initialViewMode?: 'PORTFOLIO' | 'WORKSPACE';
   onSwitchToMaster?: () => void;
   standaloneSupermarket?: boolean;
+  onLogout?: () => Promise<void> | void;
 }
 
 type ShellError = 'UNAUTHORIZED' | 'ERROR' | null;
@@ -39,6 +41,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
   initialViewMode = 'PORTFOLIO',
   onSwitchToMaster,
   standaloneSupermarket = false,
+  onLogout,
 }) => {
   const { getIdToken, user } = useAuth();
   const [dbkList, setDbkList] = useState<Array<any>>([]);
@@ -366,6 +369,8 @@ export const DbkShell: React.FC<DbkShellProps> = ({
               <Bot className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">AI & documents</span>
             </button>}
+
+            {standaloneSupermarket && onLogout && <button type="button" onClick={() => void onLogout()} className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-2.5 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50" aria-label="Sign out"><LogOut className="h-3.5 w-3.5" /><span className="hidden sm:inline">Sign out</span></button>}
 
             <button
               type="button"
