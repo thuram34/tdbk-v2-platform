@@ -316,7 +316,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 {selectedRecord.secondaryIdentifier && <p className="mt-1 text-xs text-neutral-400">{selectedRecord.secondaryIdentifier}</p>}
               </div>
               <div className='flex gap-2'>
-                <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit product</button>
+                <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit {isStockControl ? 'product' : 'record'}</button>
                 <button type="button" onClick={() => setSelectedRecord(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-800">Close</button>
               </div>
             </div>
@@ -405,7 +405,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                     min={f.type === 'number' || f.type === 'currency' ? 0 : undefined}
                     step={f.key === 'quantityOnHand' || f.key === 'reorderLevel' ? 1 : 'any'}
                     required={f.required}
-                    disabled={Boolean(editingRecordId) && (f.key === 'quantityOnHand' || f.key === 'skuCode')}
+                    disabled={Boolean(editingRecordId) && isStockControl && (f.key === 'quantityOnHand' || f.key === 'skuCode')}
                     value={formData[f.key] || ''}
                     onChange={(e) => setFormData({ ...formData, [f.key]: e.target.value })}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
