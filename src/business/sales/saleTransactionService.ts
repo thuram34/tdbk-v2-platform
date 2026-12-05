@@ -220,6 +220,12 @@ export class SaleTransactionService {
           if (existingAttributes.paymentReference && existingAttributes.paymentReference !== paymentReference) {
             fail('This sale ID has already been committed with a different payment reference.', context.requestId);
           }
+          if (existingAttributes.customerName && String(existingAttributes.customerName).trim() !== (input.customerName?.trim() || '')) {
+            fail('This sale ID has already been committed for a different customer.', context.requestId);
+          }
+          if (existingAttributes.notes && String(existingAttributes.notes).trim() !== (input.notes?.trim() || '')) {
+            fail('This sale ID has already been committed with different notes.', context.requestId);
+          }
         }
 
         return {
