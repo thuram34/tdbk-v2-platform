@@ -252,6 +252,22 @@ describe('SaleTransactionService', () => {
     })).rejects.toThrow(/verified payment callback/i);
   });
 
+  it('SALE_09: rejects credit until customer credit controls are configured', async () => {
+    await seedInventory(10, 100);
+    await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_009',
+      items: [{ inventoryRecordId, quantity: 1 }],
+      paymentStatus: 'CREDIT',
+      paymentMethod: 'CREDIT',
+      customerName: 'Test Customer',
+    })).rejects.toThrow(/credit is disabled/i);
+
+    const stock: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/${inventoryRecordId}`,
+    );
+    expect(stock.attributes.quantityOnHand).toBe(10);
+  });
+
   it('SALE_02: insufficient stock rolls back stock, sale and outbox', async () => {
     await seedInventory(1, 100);
 
