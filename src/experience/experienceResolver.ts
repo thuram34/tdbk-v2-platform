@@ -243,6 +243,13 @@ export class ExperienceResolver {
         if (String(capabilityId) === 'stock_movements') {
           throw new KernelError('AUTHORIZATION_ERROR', 'Stock movement records are immutable. Post movements only through the authoritative RECORD_STOCK_MOVEMENT command.', 403, context.requestId);
         }
+        const principalPermissions = context.principal.permissions || [];
+        if (!context.principal.isMaster && String(capabilityId) === 'stock_control' && !principalPermissions.includes('manage:stock')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'You do not have permission to manage supermarket inventory.', 403, context.requestId);
+        }
+        if (!context.principal.isMaster && String(capabilityId) === 'supplier_registry' && !principalPermissions.includes('manage:suppliers')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'You do not have permission to manage suppliers.', 403, context.requestId);
+        }
         let submittedRecord = record as ExperienceEntityRecord;
         if (String(capabilityId) === 'stock_control') {
           const activeBranchId = context.branchContext?.branchId;
