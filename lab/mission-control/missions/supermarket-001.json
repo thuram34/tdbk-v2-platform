@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "id": "supermarket-001",
+  "title": "Supermarket operational readiness",
+  "objective": "Establish and verify a real retail DBK using TDBK's shared platform capabilities.",
+  "status": "active",
+  "createdAt": "2026-12-05T20:00:00+03:00",
+  "deadlineAt": "2026-12-06T23:00:00+03:00",
+  "repository": {
+    "fullName": "thuram34/tdbk-v2-platform",
+    "baseBranch": "main",
+    "workingBranch": "feat/retail-supermarket-pos-24h"
+  },
+  "tasks": [
+    {
+      "id": "inspect-prs-and-ci",
+      "title": "Inspect LAB and supermarket changes",
+      "objective": "Verify PR state, changed files, CI and deployment evidence.",
+      "status": "in_progress",
+      "dependsOn": [],
+      "actionClass": "read_only",
+      "approvalRequired": false,
+      "acceptanceCriteria": [
+        "Both PRs remain open and unmerged.",
+        "Latest CI checks for the active LAB branch complete successfully.",
+        "Supermarket PR checks remain successful."
+      ]
+    },
+    {
+      "id": "diagnose-auth-runtime",
+      "title": "Diagnose live authentication configuration",
+      "objective": "Identify why the deployed TDBK experience reports authentication is not configured.",
+      "status": "blocked",
+      "dependsOn": [
+        "inspect-prs-and-ci"
+      ],
+      "actionClass": "read_only",
+      "approvalRequired": false,
+      "acceptanceCriteria": [
+        "Identify the exact missing or mismatched configuration without exposing secret values.",
+        "Verify the preview after an authorized environment correction."
+      ]
+    },
+    {
+      "id": "verify-supermarket-preview",
+      "title": "Verify supermarket preview",
+      "objective": "Exercise the supermarket entry route and confirm the retail workspace resolves.",
+      "status": "pending",
+      "dependsOn": [
+        "diagnose-auth-runtime"
+      ],
+      "actionClass": "read_only",
+      "approvalRequired": false,
+      "acceptanceCriteria": [
+        "Supermarket route loads.",
+        "Authentication and DBK access resolve correctly."
+      ]
+    },
+    {
+      "id": "retail-acceptance",
+      "title": "Run retail acceptance tests",
+      "objective": "Verify product setup, barcode checkout, stock receiving, sales history and receipts.",
+      "status": "pending",
+      "dependsOn": [
+        "verify-supermarket-preview"
+      ],
+      "actionClass": "read_only",
+      "approvalRequired": false,
+      "acceptanceCriteria": [
+        "Stock and sale writes are consistent.",
+        "Role boundaries are enforced.",
+        "Receipt output is correct."
+      ]
+    },
+    {
+      "id": "customer-ordering",
+      "title": "Verify customer ordering path",
+      "objective": "Establish the customer ordering entry point and document payment integration dependencies.",
+      "status": "pending",
+      "dependsOn": [
+        "retail-acceptance"
+      ],
+      "actionClass": "reversible_change",
+      "approvalRequired": false,
+      "acceptanceCriteria": [
+        "Customer order journey is demonstrable.",
+        "Unverified payment methods remain clearly pending."
+      ]
+    },
+    {
+      "id": "production-release",
+      "title": "Production release",
+      "objective": "Release the verified supermarket experience after explicit operator approval.",
+      "status": "pending",
+      "dependsOn": [
+        "customer-ordering"
+      ],
+      "actionClass": "consequential",
+      "approvalRequired": true,
+      "acceptanceCriteria": [
+        "Explicit production approval is recorded.",
+        "Post-deployment smoke tests pass."
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "firebase-config-runtime-warning",
+      "taskId": "diagnose-auth-runtime",
+      "kind": "operator_note",
+      "capturedAt": "2026-12-05T23:00:00+03:00",
+      "source": "Connected browser inspection of tdbk-v2-platform.vercel.app and repository source inspection of src/client/firebase.ts, src/client/AuthContext.tsx, .env.example",
+      "summary": "Live login page reports Firebase Authentication is not configured. Source guard requires non-empty VITE_FIREBASE_API_KEY and VITE_FIREBASE_PROJECT_ID. Exact missing Vercel variable and deployment scope remain unverified.",
+      "verified": true
+    },
+    {
+      "id": "lab-ci-progress",
+      "taskId": "inspect-prs-and-ci",
+      "kind": "workflow_run",
+      "capturedAt": "2026-12-05T23:05:00+03:00",
+      "source": "GitHub Actions runs 47564861483 and 47564861536 for commit 5d9680a1c793c017aeffe67f3d9f8833d946360e",
+      "summary": "TypeScript validation, lint, full TDBK V2 test suite and production build passed in TDBK V2 CI; Docker image validation is still running. Experience Studio validation has passed TypeScript validation and lint; its test suite is still running.",
+      "verified": true
+    }
+  ]
+}
