@@ -264,6 +264,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
       )}
     </div>
     {receiptSnapshot && (
+      <>
       <style>{`@media print {
   @page { size: 80mm auto; margin: 3mm; }
   body * { visibility: hidden !important; }
@@ -292,6 +293,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         <div className='mt-2 flex justify-between text-sm font-bold'><span>TOTAL KES</span><span>{receiptSnapshot.totalAmountKes.toFixed(2)}</span></div>
         <div className='mt-2 text-center'><div>Payment: {receiptSnapshot.paymentStatus}</div><div className='mt-3 border-t border-dashed border-black pt-2'>Thank you for shopping with us</div></div>
       </div>
+      </>
     )}
     </>
   );
