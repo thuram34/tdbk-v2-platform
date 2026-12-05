@@ -221,6 +221,26 @@ export class CapabilityViewRegistry {
       },
       // RETAIL
       {
+        capabilityId: 'stock_movements',
+        defaultNavLabel: 'Stock Movement Ledger',
+        category: 'INVENTORY',
+        iconName: 'ArrowLeftRight',
+        viewType: 'ENTITY_LIST',
+        displayOrder: 4,
+        terminologyKey: 'stock',
+        entitySchema: [
+          { name: 'movementType', label: 'Movement Type', type: 'status', required: false },
+          { name: 'inventoryRecordId', label: 'Product Record', type: 'string', required: false },
+          { name: 'quantity', label: 'Quantity Moved', type: 'number', required: false },
+          { name: 'sourceBalanceBefore', label: 'Balance Before', type: 'number', required: false },
+          { name: 'sourceBalanceAfter', label: 'Balance After', type: 'number', required: false },
+          { name: 'reason', label: 'Reason', type: 'string', required: false },
+          { name: 'reference', label: 'Reference', type: 'string', required: false },
+          { name: 'postedBy', label: 'Posted By', type: 'string', required: false },
+          { name: 'postedAt', label: 'Posted At', type: 'date', required: false },
+        ],
+      },
+      {
         capabilityId: 'sales_counter',
         defaultNavLabel: 'Sales History',
         category: 'SALES',
