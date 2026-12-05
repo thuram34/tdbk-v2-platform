@@ -6,7 +6,7 @@ const previewNode = document.getElementById('preview');
 let latestSnapshot = null;
 
 function collectPageSnapshot() {
-  const clean = (value, limit = 240) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, limit);
+  const clean = (value, limit = 240) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit);
   const visible = (element) => {
     const style = window.getComputedStyle(element);
     const rect = element.getBoundingClientRect();
