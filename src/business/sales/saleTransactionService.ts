@@ -145,17 +145,16 @@ export class SaleTransactionService {
       );
     }
 
-    const paymentStatus = input.paymentStatus ?? 'PENDING';
-    const paymentMethod = input.paymentMethod ?? (paymentStatus === 'CREDIT' ? 'CREDIT' : 'CASH');
-    const paymentReference = input.paymentReference?.trim();
-    if (!['CASH', 'MPESA', 'CARD', 'BANK_TRANSFER', 'CREDIT'].includes(paymentMethod)) {
-      fail('Unsupported payment method.', context.requestId);
-    }
-    if (paymentMethod === 'CREDIT' || paymentStatus === 'CREDIT') {
+    // Reject disabled credit inputs before deriving the supported payment unions.
+    // This keeps CREDIT explicitly unsupported without weakening the runtime contract.
+    if (input.paymentMethod === 'CREDIT' || input.paymentStatus === 'CREDIT') {
       fail('Customer credit is disabled until customer accounts, limits and receivables controls are configured.', context.requestId);
     }
-    if ((paymentMethod === 'CREDIT') !== (paymentStatus === 'CREDIT')) {
-      fail('Credit payment method and credit payment status must be used together.', context.requestId);
+    const paymentStatus = input.paymentStatus ?? 'PENDING';
+    const paymentMethod = input.paymentMethod ?? 'CASH';
+    const paymentReference = input.paymentReference?.trim();
+    if (!['CASH', 'MPESA', 'CARD', 'BANK_TRANSFER'].includes(paymentMethod)) {
+      fail('Unsupported payment method.', context.requestId);
     }
     if (paymentMethod === 'MPESA' && paymentStatus === 'PAID') {
       fail('M-Pesa payments must remain pending until a verified payment callback is reconciled.', context.requestId);
