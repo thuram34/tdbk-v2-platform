@@ -319,7 +319,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 {selectedRecord.secondaryIdentifier && <p className="mt-1 text-xs text-neutral-400">{selectedRecord.secondaryIdentifier}</p>}
               </div>
               <div className='flex gap-2'>
-                <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit {isStockControl ? 'product' : 'record'}</button>
+                {!isReadOnly && <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit {isStockControl ? 'product' : 'record'}</button>}
                 <button type="button" onClick={() => setSelectedRecord(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-800">Close</button>
               </div>
             </div>
