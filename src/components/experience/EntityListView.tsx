@@ -19,6 +19,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<ExperienceEntityRecord | null>(null);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [formData, setFormData] = useState<Record<string, any>>({});
   const [isLoading, setIsLoading] = useState(false);
   const { getIdToken } = useAuth();
@@ -83,19 +84,20 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
       if (field.type === 'number' || field.type === 'currency') return [field.key, Number(value)];
       return [field.key, value];
     }));
+    const existingRecord = editingRecordId ? records.find((record) => record.id === editingRecordId) : undefined;
     const primaryId = normalizedAttributes[fields[0]?.key] || `ID-${Date.now().toString().slice(-4)}`;
     const secondaryId = normalizedAttributes[fields[1]?.key] || '';
     const now = new Date().toISOString();
 
     const newRecord: ExperienceEntityRecord = {
-      id: `rec_${Date.now()}`,
+      id: existingRecord?.id || `rec_${Date.now()}`,
       entityType: capabilityId,
       primaryIdentifier: String(primaryId),
       secondaryIdentifier: String(secondaryId),
-      status: formData.status || 'ACTIVE',
-      branchId: experience.activeBranch.branchId,
+      status: existingRecord?.status || formData.status || 'ACTIVE',
+      branchId: existingRecord?.branchId || experience.activeBranch.branchId,
       attributes: normalizedAttributes,
-      createdAt: now,
+      createdAt: existingRecord?.createdAt || now,
       updatedAt: now,
     };
 
@@ -106,6 +108,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
     setIsCreateModalOpen(false);
     setFormData({});
+    setEditingRecordId(null);
     await loadRecords();
   };
 
@@ -312,7 +315,10 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 <h2 id="entity-record-details-title" className="mt-1 truncate text-base font-bold text-white">{selectedRecord.primaryIdentifier}</h2>
                 {selectedRecord.secondaryIdentifier && <p className="mt-1 text-xs text-neutral-400">{selectedRecord.secondaryIdentifier}</p>}
               </div>
-              <button type="button" onClick={() => setSelectedRecord(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-800">Close</button>
+              <div className='flex gap-2'>
+                <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit product</button>
+                <button type="button" onClick={() => setSelectedRecord(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-800">Close</button>
+              </div>
             </div>
             <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded border border-neutral-800 bg-neutral-950 p-3">
@@ -379,7 +385,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="bg-neutral-900 border border-neutral-800 rounded-lg max-w-lg w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
-              <h2 className="text-base font-bold text-white">Add New {singularName}</h2>
+              <h2 className="text-base font-bold text-white">{editingRecordId ? `Edit ${singularName}` : `Add New ${singularName}`}</h2>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
                 className="text-neutral-400 hover:text-white text-xs cursor-pointer"
@@ -399,6 +405,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                     min={f.type === 'number' || f.type === 'currency' ? 0 : undefined}
                     step={f.key === 'quantityOnHand' || f.key === 'reorderLevel' ? 1 : 'any'}
                     required={f.required}
+                    disabled={Boolean(editingRecordId) && (f.key === 'quantityOnHand' || f.key === 'skuCode')}
                     value={formData[f.key] || ''}
                     onChange={(e) => setFormData({ ...formData, [f.key]: e.target.value })}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
@@ -410,7 +417,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
               <div className="flex items-center justify-end space-x-2 pt-4 border-t border-neutral-800">
                 <button
                   type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
+                  onClick={() => { setIsCreateModalOpen(false); setEditingRecordId(null); setFormData({}); }}
                   className="px-3 py-2 text-xs font-semibold rounded bg-neutral-800 text-neutral-300 hover:bg-neutral-700 cursor-pointer"
                 >
                   Cancel
@@ -419,7 +426,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                   type="submit"
                   className="px-4 py-2 text-xs font-semibold rounded bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
                 >
-                  Save {singularName}
+                  {editingRecordId ? 'Save changes' : `Save ${singularName}`}
                 </button>
               </div>
             </form>
