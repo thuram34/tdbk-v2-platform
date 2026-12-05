@@ -145,6 +145,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
   };
 
   useEffect(() => {
+    if (standaloneSupermarket && initialDbkId) return;
     loadDbkList();
   }, []);
 
