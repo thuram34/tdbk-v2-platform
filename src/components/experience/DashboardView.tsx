@@ -19,6 +19,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isRetail = sector === 'RETAIL';
   const [retailMetrics, setRetailMetrics] = useState({
     todaySalesKes: 0,
+    grossProfitKes: null as number | null,
+    grossProfitAvailable: false,
     transactionsToday: 0,
     pendingPaymentsKes: 0,
     pendingPaymentsCount: 0,
@@ -61,8 +63,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           const reorder = Number(record.attributes?.reorderLevel);
           return Number.isFinite(quantity) && Number.isFinite(reorder) && quantity <= reorder;
         });
+        const grossProfitAvailable = todaySales.every((record: any) => typeof record.attributes?.grossProfitKes === 'number');
         const nextMetrics = {
           todaySalesKes: todaySales.reduce((sum: number, record: any) => sum + Number(record.attributes?.totalAmountKes || 0), 0),
+          grossProfitKes: grossProfitAvailable
+            ? todaySales.reduce((sum: number, record: any) => sum + Number(record.attributes.grossProfitKes), 0)
+            : null,
+          grossProfitAvailable,
           transactionsToday: todaySales.length,
           pendingPaymentsKes: pending.reduce((sum: number, record: any) => sum + Number(record.attributes?.totalAmountKes || 0), 0),
           pendingPaymentsCount: pending.length,
@@ -80,7 +87,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => { cancelled = true; };
   }, [isRetail, experience.dbkId, experience.activeBranch.branchId, getIdToken]);
 
-  const formatKes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const canViewFinancials = experience.currentPrincipal.isMaster || experience.currentPrincipal.roles.some((role) => ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'BRANCH_MANAGER', 'OWNER_OPERATOR', 'FINANCE_VIEWER', 'DBK_ADMIN'].includes(role));
+
+    const formatKes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const renderTrend = (widget: ExperienceWidget) => {
     const trend = widget.data.trend;
@@ -150,12 +159,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {isRetailMetricsLoading && <span className='text-[10px] text-neutral-500'>Refreshing…</span>}
           </div>
           {retailMetricsError && <div role='alert' className='rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200'>{retailMetricsError}</div>}
-          <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5'>
+          <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6'>
             <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Sales today</div>
               <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : formatKes(retailMetrics.todaySalesKes)}</div>
               <div className='mt-1 text-[10px] text-neutral-500'>Committed sales, including unpaid transactions</div>
             </div>
+            {canViewFinancials && (
+              <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+                <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Gross profit</div>
+                <div className='mt-2 text-xl font-black text-emerald-300'>{isRetailMetricsLoading ? '—' : retailMetrics.grossProfitAvailable && retailMetrics.grossProfitKes !== null ? formatKes(retailMetrics.grossProfitKes) : 'Cost data incomplete'}</div>
+                <div className='mt-1 text-[10px] text-neutral-500'>Net sales less recorded unit costs; not net profit</div>
+              </div>
+            )}
             <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
               <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><ShoppingCart className='h-3.5 w-3.5' /> Transactions</div>
               <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : retailMetrics.transactionsToday}</div>
