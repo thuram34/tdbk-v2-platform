@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DbkExperienceResolved, ExperienceEntityRecord } from '../../experience/types';
 import { useAuth } from '../../client/AuthContext';
-import { AlertCircle, CheckCircle, Package, Plus, RefreshCw, ScanLine, Send, ShoppingCart, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Package, Plus, Printer, RefreshCw, ScanLine, Send, ShoppingCart, Trash2 } from 'lucide-react';
 
 interface OperationalFlowViewProps {
   experience: DbkExperienceResolved;
@@ -15,6 +15,16 @@ interface TransactionResult {
   saleId: string;
   totalAmountKes?: number;
   eventId?: string;
+  timestamp: string;
+}
+interface ReceiptSnapshot {
+  saleId: string;
+  branchName: string;
+  businessName: string;
+  customerName: string;
+  paymentStatus: 'PAID' | 'PENDING' | 'CREDIT';
+  lines: Array<{ name: string; code: string; quantity: number; unitPriceKes: number; lineTotalKes: number }>;
+  totalAmountKes: number;
   timestamp: string;
 }
 const kes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -32,6 +42,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [transactionResult, setTransactionResult] = useState<TransactionResult | null>(null);
+  const [receiptSnapshot, setReceiptSnapshot] = useState<ReceiptSnapshot | null>(null);
   const isSalesCounter = capabilityId === 'sales_counter' || capabilityId === 'barcode_pos';
 
   const loadInventory = useCallback(async () => {
@@ -143,6 +154,13 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
       const command = response?.commandResponse;
       const result = command?.result || {};
       if (command?.success !== true) throw new Error(command?.error?.message || 'Sale was not accepted by the TDBK runtime.');
+      const completedAt = command.serverTimestamp || new Date().toISOString();
+      const receiptLines = cart.map((line) => {
+        const record = inventoryById.get(line.inventoryRecordId)!;
+        const unitPriceKes = Number(record.attributes?.unitPrice ?? 0);
+        return { name: productName(record), code: productCode(record), quantity: line.quantity, unitPriceKes, lineTotalKes: unitPriceKes * line.quantity };
+      });
+      setReceiptSnapshot({ saleId: result.saleId || saleId, branchName: experience.activeBranch.name, businessName: experience.displayName, customerName: customerName.trim(), paymentStatus, lines: receiptLines, totalAmountKes: Number(result.totalAmountKes ?? cartTotal), timestamp: completedAt });
       setTransactionResult({
         status: 'SUCCESS',
         message: paymentStatus === 'PAID'
@@ -153,7 +171,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         saleId: result.saleId || saleId,
         totalAmountKes: result.totalAmountKes,
         eventId: result.eventId,
-        timestamp: command.serverTimestamp || new Date().toISOString(),
+        timestamp: completedAt,
       });
       setCart([]);
       setCustomerName('');
@@ -167,7 +185,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
   };
 
   return (
-    <div className='space-y-6'>
+    <>
+    <div className='space-y-6 print:hidden'>
       <div className='rounded-2xl border border-neutral-800 bg-neutral-950 p-5 text-white'>
         <div className='flex flex-wrap items-center gap-2'>
           <span className='rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300'>Retail POS</span>
@@ -238,10 +257,36 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
               {transactionResult.totalAmountKes !== undefined && <p className='font-mono'>Total: {kes(Number(transactionResult.totalAmountKes))}</p>}
               {transactionResult.eventId && <p className='font-mono'>Event: {transactionResult.eventId}</p>}
               <p className='mt-1 text-[10px]'>{new Date(transactionResult.timestamp).toLocaleString()}</p>
+              {transactionResult.status === 'SUCCESS' && receiptSnapshot && <button type='button' onClick={() => window.print()} className='mt-3 inline-flex items-center gap-2 rounded-lg bg-neutral-950 px-3 py-2 text-xs font-bold text-white hover:bg-neutral-800'><Printer className='h-3.5 w-3.5' /> Print receipt</button>}
             </div>}
           </section>
         </div>
       )}
     </div>
+    {receiptSnapshot && (
+      <div className='hidden print:block mx-auto w-[72mm] bg-white p-2 font-mono text-[10px] text-black'>
+        <div className='text-center'>
+          <div className='text-sm font-bold'>{receiptSnapshot.businessName}</div>
+          <div>{receiptSnapshot.branchName}</div>
+          <div className='mt-2 border-b border-dashed border-black pb-2'>SALES RECEIPT</div>
+        </div>
+        <div className='my-2 space-y-1'>
+          <div>Receipt: {receiptSnapshot.saleId}</div>
+          <div>Date: {new Date(receiptSnapshot.timestamp).toLocaleString()}</div>
+          {receiptSnapshot.customerName && <div>Customer: {receiptSnapshot.customerName}</div>}
+        </div>
+        <div className='border-y border-dashed border-black py-2'>
+          {receiptSnapshot.lines.map((line, index) => (
+            <div key={`${line.code}-${index}`} className='mb-2'>
+              <div className='font-bold'>{line.name}</div>
+              <div className='flex justify-between gap-2'><span>{line.quantity} x {line.unitPriceKes.toFixed(2)}</span><span>{line.lineTotalKes.toFixed(2)}</span></div>
+            </div>
+          ))}
+        </div>
+        <div className='mt-2 flex justify-between text-sm font-bold'><span>TOTAL KES</span><span>{receiptSnapshot.totalAmountKes.toFixed(2)}</span></div>
+        <div className='mt-2 text-center'><div>Payment: {receiptSnapshot.paymentStatus}</div><div className='mt-3 border-t border-dashed border-black pt-2'>Thank you for shopping with us</div></div>
+      </div>
+    )}
+    </>
   );
 };
