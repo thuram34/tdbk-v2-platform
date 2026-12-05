@@ -109,13 +109,14 @@ export const INITIAL_BLUEPRINT_CATALOG: Blueprint[] = [
     domains: [
       { id: 'executive', name: 'Executive Overview', description: 'Daily turnover, margin & top selling SKUs', displayOrder: 1, supportedCapabilityIds: ['turnover_analytics'] },
       { id: 'pos', name: 'Checkout Tills', description: 'Barcode scanning, cash drawer & M-Pesa payment', displayOrder: 2, supportedCapabilityIds: ['barcode_pos'] },
-      { id: 'inventory', name: 'Store Inventory', description: 'Stock intake, barcode labels, expiry tracking', displayOrder: 3, supportedCapabilityIds: ['stock_control', 'expiry_alerts'] },
+      { id: 'inventory', name: 'Store Inventory', description: 'Stock intake, barcode labels, expiry tracking', displayOrder: 3, supportedCapabilityIds: ['stock_control', 'stock_movements', 'expiry_alerts'] },
       { id: 'finance', name: 'Till Reconciliation & Cash', description: 'End-of-day till reconciliation & petty cash', displayOrder: 4, supportedCapabilityIds: ['till_reconciliation'] },
       { id: 'settings', name: 'Outlet Settings', description: 'Scanner settings, user access & store branches', displayOrder: 5, supportedCapabilityIds: ['system_config'] },
     ],
     supportedCapabilities: [
       { id: 'barcode_pos', name: 'Barcode Retail POS Terminal', category: 'POS', isDefault: true, description: 'High-speed barcode scanning checkout' },
       { id: 'stock_control', name: 'Store Inventory & Stock Ledger', category: 'INVENTORY', isDefault: true, description: 'Product catalogue, barcode, cost and selling prices, stock movements and reorder levels' },
+      { id: 'stock_movements', name: 'Stock Movement Ledger', category: 'INVENTORY', isDefault: true, description: 'Auditable receipts, sales deductions, adjustments and transfers' },
       { id: 'till_reconciliation', name: 'Till Shift & Cashier Audit', category: 'FINANCE', isDefault: false, description: 'Cashier shift opening, closing & variance tracking' },
       { id: 'expiry_alerts', name: 'FMCG Expiry Date Tracking', category: 'INVENTORY', isDefault: false, description: 'Alerts for expiring food & chemical stock' },
     ],
