@@ -55,7 +55,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
     try {
       const idToken = await getIdToken();
       if (!idToken) throw new Error('Your session has expired. Please sign in again.');
-      const res = await fetch(`/api/experience/entities/${experience.dbkId}/${capabilityId}`, {
+      const res = await fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/${encodeURIComponent(capabilityId)}?branchId=${encodeURIComponent(experience.activeBranch.branchId)}`, {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       if (res.ok) {
