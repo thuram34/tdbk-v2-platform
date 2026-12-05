@@ -140,7 +140,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
   {
     capabilityId: 'supplier_registry',
     name: 'Supplier & Vendor Directory',
-    description: 'Vendor catalog, payment terms, contact details, and procurement history',
+    description: 'Supplier contacts, payment terms, KRA PIN and branch-level vendor records',
     category: 'SUPPLIERS',
     version: '1.0.0',
     supportedBlueprints: ['HARDWARE', 'RETAIL', 'ELECTRONICS', 'HOSPITALITY', 'HEALTHCARE'],
