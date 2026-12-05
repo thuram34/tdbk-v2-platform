@@ -61,6 +61,7 @@ async function seedInventory(
       attributes: {
         quantityOnHand,
         unitPrice: price,
+        unitCostKes: 60,
         productName: 'Test Product',
         sku: 'TEST-001',
       },
@@ -205,6 +206,8 @@ describe('SaleTransactionService', () => {
 
     expect(sale).not.toBeNull();
     expect(sale.attributes.totalAmountKes).toBe(200);
+    expect(sale.attributes.totalCostKes).toBe(120);
+    expect(sale.attributes.grossProfitKes).toBe(80);
     expect(sale.attributes.paymentStatus).toBe('PAID');
     expect(sale.attributes.paymentMethod).toBe('CASH');
     expect(sale.attributes.stockMovementIds).toEqual(['sale_sale_001_stock_item_001']);
