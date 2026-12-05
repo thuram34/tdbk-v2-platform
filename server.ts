@@ -1287,11 +1287,15 @@ async function startServer() {
         stock_movements: 'manage:stock',
         supplier_registry: 'manage:suppliers',
         sales_counter: 'execute:sales',
+        retail_orders: 'execute:sales',
       };
-      const branchScopedCapabilities = ['stock_control', 'stock_movements', 'supplier_registry', 'sales_counter'];
+      const branchScopedCapabilities = ['stock_control', 'stock_movements', 'supplier_registry', 'sales_counter', 'retail_orders', 'stock_reservations'];
       const effectiveBranchId = (req.query.branchId as string | undefined) || context.branchContext?.branchId;
       if (branchScopedCapabilities.includes(capabilityId) && !effectiveBranchId) {
         throw new KernelError('VALIDATION_ERROR', 'An active branch is required to read this retail record set.', 400, context.requestId);
+      }
+      if (capabilityId === 'stock_reservations') {
+        throw new KernelError('AUTHORIZATION_ERROR', 'Stock reservation records are not directly accessible.', 403, context.requestId);
       }
       const requiredPermission = requiredReadPermission[capabilityId];
       if (requiredPermission && !context.principal.isMaster && !(context.principal.permissions || []).includes(requiredPermission)) {
