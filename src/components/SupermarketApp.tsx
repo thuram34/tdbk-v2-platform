@@ -150,7 +150,7 @@ export function SupermarketApp() {
   }
 
   if (selectedDbkId) {
-    return <DbkShell initialDbkId={selectedDbkId} initialViewMode="WORKSPACE" standaloneSupermarket />;
+    return <DbkShell initialDbkId={selectedDbkId} initialViewMode="WORKSPACE" standaloneSupermarket onLogout={signOutUser} />;
   }
 
   return (
