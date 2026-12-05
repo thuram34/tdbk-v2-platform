@@ -226,7 +226,7 @@ export class CapabilityViewRegistry {
         category: 'SALES',
         iconName: 'Receipt',
         viewType: 'ENTITY_LIST',
-        displayOrder: 2,
+        displayOrder: 3,
         terminologyKey: 'transaction',
         entitySchema: [
           { name: 'totalAmountKes', label: 'Sale Total (KES)', type: 'currency', required: false },
