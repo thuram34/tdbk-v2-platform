@@ -221,6 +221,21 @@ export class CapabilityViewRegistry {
       },
       // RETAIL
       {
+        capabilityId: 'sales_counter',
+        defaultNavLabel: 'Sales History',
+        category: 'SALES',
+        iconName: 'Receipt',
+        viewType: 'ENTITY_LIST',
+        displayOrder: 2,
+        terminologyKey: 'transaction',
+        entitySchema: [
+          { name: 'totalAmountKes', label: 'Sale Total (KES)', type: 'currency', required: false },
+          { name: 'paymentStatus', label: 'Payment Status', type: 'status', required: false },
+          { name: 'customerName', label: 'Customer', type: 'string', required: false },
+          { name: 'completedAt', label: 'Completed At', type: 'date', required: false },
+        ],
+      },
+      {
         capabilityId: 'barcode_pos',
         defaultNavLabel: 'Barcode Checkout',
         category: 'POS',
