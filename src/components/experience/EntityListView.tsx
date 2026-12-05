@@ -396,6 +396,8 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                   </label>
                   <input
                     type={f.type === 'number' || f.type === 'currency' ? 'number' : 'text'}
+                    min={f.type === 'number' || f.type === 'currency' ? 0 : undefined}
+                    step={f.key === 'quantityOnHand' || f.key === 'reorderLevel' ? 1 : 'any'}
                     required={f.required}
                     value={formData[f.key] || ''}
                     onChange={(e) => setFormData({ ...formData, [f.key]: e.target.value })}
