@@ -97,7 +97,7 @@ describe('RetailOrderService', () => {
     await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
       saleId: 'sale_reserved_guard', items: [{ inventoryRecordId: productId, quantity: 3 }],
       paymentStatus: 'PAID', paymentMethod: 'CASH',
-    })).rejects.toThrow(/insufficient available stock/i);
+    })).rejects.toThrow(/insufficient stock available/i);
     const stock: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${productId}`);
     expect(stock.attributes.quantityOnHand).toBe(10);
     expect(stock.attributes.quantityReserved).toBe(8);
