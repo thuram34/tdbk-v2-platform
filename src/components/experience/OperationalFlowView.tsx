@@ -55,7 +55,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
     try {
       const idToken = await getIdToken();
       if (!idToken) throw new Error('Your session has expired. Sign in again.');
-      const response = await fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control?branchId=${encodeURIComponent(experience.activeBranch.branchId)}`, {
+      const response = await fetch(`/api/experience/pos/catalog/${encodeURIComponent(experience.dbkId)}?branchId=${encodeURIComponent(experience.activeBranch.branchId)}`, {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       const data = await response.json().catch(() => ({}));
