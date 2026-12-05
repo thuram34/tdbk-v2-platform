@@ -258,7 +258,7 @@ export class SaleTransactionService {
           : null;
 
         if (
-          !Number.isInteger(quantityOnHand) ||
+          !Number.isSafeInteger(quantityOnHand) ||
           quantityOnHand < 0
         ) {
           fail(
