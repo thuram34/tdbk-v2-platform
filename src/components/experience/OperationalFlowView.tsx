@@ -171,7 +171,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         status: 'SUCCESS',
         message: paymentStatus === 'PAID'
           ? 'Sale committed. Payment was recorded as paid.'
-          : 'Sale committed. Payment remains pending verification.'
+          : 'Sale committed. Payment remains pending verification.',
         saleId: result.saleId || saleId,
         totalAmountKes: result.totalAmountKes,
         eventId: result.eventId,
