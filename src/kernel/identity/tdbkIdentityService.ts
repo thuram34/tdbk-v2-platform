@@ -556,6 +556,7 @@ export class TdbkIdentityService {
       BURSAR: ['finance:receive', 'REPORTS_VIEW', 'manage:school_fees', 'manage:mpesa'],
       FINANCE_VIEWER: ['REPORTS_VIEW', 'TRANSACTIONS_VIEW', 'read:financial_reports'],
       CASHIER: ['pos:checkout', 'execute:pos', 'execute:sales'],
+      YARD_SUPERVISOR: ['read:inventory', 'write:inventory', 'manage:stock'],
       STOCK_CLERK: ['read:inventory', 'write:inventory', 'manage:stock'],
       PROCUREMENT_OFFICER: ['read:inventory', 'write:inventory', 'manage:stock', 'manage:suppliers'],
       STORE_OWNER: ['pos:checkout', 'execute:pos', 'execute:sales', 'INVENTORY_MANAGE', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock', 'manage:suppliers'],
