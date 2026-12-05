@@ -1282,6 +1282,16 @@ async function startServer() {
         'READ_ENTITY_RECORDS',
         context.requestId,
       );
+      const requiredReadPermission: Record<string, string> = {
+        stock_control: 'manage:stock',
+        stock_movements: 'manage:stock',
+        supplier_registry: 'manage:suppliers',
+        sales_counter: 'execute:sales',
+      };
+      const requiredPermission = requiredReadPermission[capabilityId];
+      if (requiredPermission && !context.principal.isMaster && !(context.principal.permissions || []).includes(requiredPermission)) {
+        throw new KernelError('AUTHORIZATION_ERROR', `Missing ${requiredPermission} permission to read ${capabilityId} records.`, 403, context.requestId);
+      }
       const records = await entityEngine.listPersistentRecords(
         context,
         dbkId,
@@ -1294,6 +1304,57 @@ async function startServer() {
       res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to read entity records' } });
     }
   });
+  app.get('/api/experience/pos/catalog/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const authHeader = req.headers.authorization;
+      const branchId = req.query.branchId as string | undefined;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader,
+        targetTenantId: dbkId,
+        targetBranchId: branchId,
+        ipAddress: req.ip,
+      });
+      await masterAuthority.assertTenantAuthority(
+        context.principal,
+        dbkId,
+        'READ_ENTITY_RECORDS',
+        context.requestId,
+      );
+      if (!context.principal.isMaster && !(context.principal.permissions || []).includes('execute:sales')) {
+        throw new KernelError('AUTHORIZATION_ERROR', 'POS catalogue access requires execute:sales permission.', 403, context.requestId);
+      }
+      const records = await entityEngine.listPersistentRecords(context, dbkId, 'stock_control', branchId);
+      const posCatalog = records
+        .filter((record) => record.status !== 'INACTIVE')
+        .map((record) => {
+          const attributes = record.attributes || {};
+          return {
+            id: record.id,
+            entityType: record.entityType,
+            primaryIdentifier: record.primaryIdentifier,
+            secondaryIdentifier: record.secondaryIdentifier,
+            branchId: record.branchId,
+            status: record.status,
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            attributes: {
+              skuCode: attributes.skuCode ?? attributes.sku ?? record.primaryIdentifier,
+              barcode: attributes.barcode ?? attributes.barcodeValue ?? null,
+              itemName: attributes.itemName ?? attributes.productName ?? record.secondaryIdentifier ?? record.primaryIdentifier,
+              unitOfMeasure: attributes.unitOfMeasure ?? null,
+              quantityOnHand: attributes.quantityOnHand,
+              unitPrice: attributes.unitPrice,
+            },
+          };
+        });
+      res.json({ status: 'SUCCESS', records: posCatalog });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load POS catalogue' } });
+    }
+  });
+
 
   // -------------------------------------------------------------
   // ROLE-BASED COHERENCE ENGINE (RBCE) ENDPOINTS
