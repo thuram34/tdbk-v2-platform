@@ -18,6 +18,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   const [records, setRecords] = useState<ExperienceEntityRecord[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<ExperienceEntityRecord | null>(null);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -103,15 +104,19 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
       updatedAt: now,
     };
 
-    await onDispatchCommand('SUBMIT_ENTITY', {
-      capabilityId,
-      record: newRecord,
-    });
-
-    setIsCreateModalOpen(false);
-    setFormData({});
-    setEditingRecordId(null);
-    await loadRecords();
+    try {
+      const response = await onDispatchCommand('SUBMIT_ENTITY', { capabilityId, record: newRecord });
+      if (response?.commandResponse && response.commandResponse.success !== true) {
+        throw new Error(response.commandResponse.error?.message || 'The record was not saved.');
+      }
+      setIsCreateModalOpen(false);
+      setFormData({});
+      setEditingRecordId(null);
+      setCreateError(null);
+      await loadRecords();
+    } catch (error: any) {
+      setCreateError(error?.message || 'Unable to save this record.');
+    }
   };
 
   const handleReceiveStock = async (event: React.FormEvent) => {
@@ -192,7 +197,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
             )}
             {!isReadOnly && (
             <button
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={() => { setCreateError(null); setEditingRecordId(null); setFormData({}); setIsCreateModalOpen(true); }}
               className="flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -326,7 +331,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 {selectedRecord.secondaryIdentifier && <p className="mt-1 text-xs text-neutral-400">{selectedRecord.secondaryIdentifier}</p>}
               </div>
               <div className='flex gap-2'>
-                {!isReadOnly && <button type='button' onClick={() => { setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit {isStockControl ? 'product' : 'record'}</button>}
+                {!isReadOnly && <button type='button' onClick={() => { setCreateError(null); setEditingRecordId(selectedRecord.id); setFormData({ ...(selectedRecord.attributes || {}) }); setSelectedRecord(null); setIsCreateModalOpen(true); }} className='rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500'>Edit {isStockControl ? 'product' : 'record'}</button>}
                 <button type="button" onClick={() => setSelectedRecord(null)} className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-800">Close</button>
               </div>
             </div>
@@ -405,6 +410,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
             </div>
 
             <form onSubmit={handleCreateSubmit} className="space-y-3">
+              {createError && <div role='alert' className='rounded border border-rose-800 bg-rose-950/40 p-3 text-xs text-rose-300'>{createError}</div>}
               {fields.map((f) => (
                 <div key={f.key}>
                   <label className="block text-[11px] font-mono text-neutral-400 mb-1">
