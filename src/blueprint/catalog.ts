@@ -112,6 +112,7 @@ export const INITIAL_BLUEPRINT_CATALOG: Blueprint[] = [
       { id: 'inventory', name: 'Store Inventory', description: 'Stock intake, barcode labels, expiry tracking', displayOrder: 3, supportedCapabilityIds: ['stock_control', 'stock_movements', 'expiry_alerts'] },
       { id: 'finance', name: 'Till Reconciliation & Cash', description: 'End-of-day till reconciliation & petty cash', displayOrder: 4, supportedCapabilityIds: ['till_reconciliation'] },
       { id: 'suppliers', name: 'Suppliers & Procurement', description: 'Supplier directory, buying references and stock receiving', displayOrder: 5, supportedCapabilityIds: ['supplier_registry'] },
+      { id: 'orders', name: 'Online Orders & Delivery', description: 'Customer orders, picking, collection and delivery fulfilment', displayOrder: 6, supportedCapabilityIds: ['retail_orders'] },
       { id: 'settings', name: 'Outlet Settings', description: 'Scanner settings, user access & store branches', displayOrder: 6, supportedCapabilityIds: ['system_config'] },
     ],
     supportedCapabilities: [
@@ -119,6 +120,7 @@ export const INITIAL_BLUEPRINT_CATALOG: Blueprint[] = [
       { id: 'stock_control', name: 'Store Inventory & Stock Ledger', category: 'INVENTORY', isDefault: true, description: 'Product catalogue, barcode, cost and selling prices, stock movements and reorder levels' },
       { id: 'stock_movements', name: 'Stock Movement Ledger', category: 'INVENTORY', isDefault: true, description: 'Auditable receipts, sales deductions, adjustments and transfers' },
       { id: 'supplier_registry', name: 'Supplier Directory', category: 'SUPPLIERS', isDefault: true, description: 'Supplier contacts, tax PIN and payment terms' },
+      { id: 'retail_orders', name: 'Online Orders & Fulfilment', category: 'ORDERS', isDefault: true, description: 'Branch-scoped online orders, stock reservations, collection and delivery status' },
       { id: 'till_reconciliation', name: 'Till Shift & Cashier Audit', category: 'FINANCE', isDefault: false, description: 'Cashier shift opening, closing & variance tracking' },
       { id: 'expiry_alerts', name: 'FMCG Expiry Date Tracking', category: 'INVENTORY', isDefault: false, description: 'Alerts for expiring food & chemical stock' },
     ],
