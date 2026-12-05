@@ -267,7 +267,7 @@ export class SaleTransactionService {
           );
         }
 
-        if (unitPrice < 0) {
+        if (!Number.isFinite(unitPrice) || unitPrice < 0) {
           fail(
             `Inventory item '${inventoryRecordId}' has invalid unitPrice.`,
             context.requestId,
