@@ -254,12 +254,14 @@ export class SaleTransactionService {
           'unitPrice',
         );
         const unitCostValue = attributes.unitCostKes;
-        const unitCostKes = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
-          ? null
-          : asNumber(unitCostValue, 'unitCostKes');
-        if (unitCostKes !== null && unitCostKes < 0) {
-          fail(`Inventory item '${inventoryRecordId}' has invalid unitCostKes.`, context.requestId);
-        }
+        const parsedUnitCost = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
+          ? Number.NaN
+          : Number(unitCostValue);
+        // Legacy stock records may not have a valid cost. Do not block checkout;
+        // mark margin incomplete instead of inventing a cost basis.
+        const unitCostKes = Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0
+          ? parsedUnitCost
+          : null;
 
         if (
           !Number.isInteger(quantityOnHand) ||
