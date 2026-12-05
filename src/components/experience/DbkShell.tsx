@@ -4,6 +4,7 @@ import { useAuth } from '../../client/AuthContext';
 import { DynamicIcon } from './IconHelper';
 import { DashboardView } from './DashboardView';
 import { EntityListView } from './EntityListView';
+import { RetailOrdersView } from './RetailOrdersView';
 import { OperationalFlowView } from './OperationalFlowView';
 import { DiscoveryMarketplaceView } from './DiscoveryMarketplaceView';
 import { SettingsView } from './SettingsView';
@@ -234,6 +235,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     OPERATIONS: 'Operations',
     INVENTORY: 'Inventory',
     SALES: 'Sales',
+    ORDERS: 'Orders & fulfilment',
     POS: 'Point of sale',
     PURCHASING: 'Purchasing',
     SUPPLIERS: 'Suppliers',
@@ -247,7 +249,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     ? (experience?.navigation || []).filter((item) =>
         item.id === 'nav_overview' ||
         item.id === 'nav_settings' ||
-        ['barcode_pos', 'stock_control', 'stock_movements', 'supplier_registry'].includes(item.capabilityId || ''),
+        ['barcode_pos', 'stock_control', 'stock_movements', 'supplier_registry', 'retail_orders'].includes(item.capabilityId || ''),
       )
     : (experience?.navigation || []);
   const categoryOrder = Object.keys(categoryLabels);
@@ -559,6 +561,8 @@ export const DbkShell: React.FC<DbkShellProps> = ({
 
               {activeViewId === 'nav_experience_studio' || currentNav?.viewType === 'EXPERIENCE_STUDIO' ? (
                 <ExperienceStudio experience={experience} onRefresh={() => resolveExperience(selectedDbkId, selectedBranchId)} onOpenCapabilityCatalog={() => setActiveViewId('nav_discovery')} />
+              ) : activeViewId === 'retail_orders' ? (
+                <RetailOrdersView tenantId={selectedDbkId} branchId={selectedBranchId} getIdToken={getIdToken} />
               ) : activeViewId.startsWith('custom_questionnaire:') ? (
                 (() => {
                   const questionnaireId = activeViewId.slice('custom_questionnaire:'.length);
