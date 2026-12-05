@@ -237,7 +237,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
             <thead className="bg-neutral-950 text-neutral-400 uppercase font-mono text-[10px] tracking-wider border-b border-neutral-800">
               <tr>
                 <th className="px-4 py-3">Identifier / Name</th>
-                {fields.slice(1, 5).map((f) => (
+                {fields.slice(1, 8).map((f) => (
                   <th key={f.key} className="px-4 py-3">
                     {f.label}
                   </th>
@@ -263,7 +263,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                       )}
                     </td>
 
-                    {fields.slice(1, 5).map((f) => (
+                    {fields.slice(1, 8).map((f) => (
                       <td key={f.key} className="px-4 py-3">
                         {f.type === 'currency' ? (
                           <span className="font-mono font-semibold text-emerald-400">
