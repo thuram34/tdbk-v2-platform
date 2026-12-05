@@ -1303,10 +1303,15 @@ async function startServer() {
       const responseRecords = capabilityId === 'sales_counter' && !canViewFinancials
         ? records.map((record) => {
             const attributes = record.attributes || {};
-            const { totalCostKes, grossProfitKes, ...safeAttributes } = attributes;
+            const safeAttributes = { ...attributes };
+            delete safeAttributes.totalCostKes;
+            delete safeAttributes.grossProfitKes;
             const safeItems = Array.isArray(attributes.items)
               ? attributes.items.map((item) => {
-                  const { unitCostKes, lineCostKes, grossProfitKes: lineGrossProfitKes, ...safeItem } = item as Record<string, unknown>;
+                  const safeItem = { ...(item as Record<string, unknown>) };
+                  delete safeItem.unitCostKes;
+                  delete safeItem.lineCostKes;
+                  delete safeItem.grossProfitKes;
                   return safeItem;
                 })
               : attributes.items;
