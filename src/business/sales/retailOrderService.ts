@@ -308,7 +308,7 @@ export class RetailOrderService {
       }
 
       const now = new Date().toISOString();
-      if (nextStatus === 'CANCELLED' || nextStatus === 'DISPATCHED') {
+      if (nextStatus === 'CANCELLED' || consumeReservation) {
         for (const item of prepared) {
           const reservationAttributes = item.reservation.attributes ?? {};
           const inventoryAttributes = item.inventory.attributes ?? {};
