@@ -1430,6 +1430,25 @@ async function startServer() {
     }
   });
 
+  app.post('/api/experience/orders/:dbkId/:orderId/cash-payment', async (req: Request, res: Response) => {
+    try {
+      const { dbkId, orderId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      const result = await retailOrderService.recordCashPayment(context, dbkId, orderId);
+      return res.json({ status: 'SUCCESS', payment: result });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : 'Unable to record order payment.' } });
+    }
+  });
+
   app.patch('/api/experience/orders/:dbkId/:orderId/status', async (req: Request, res: Response) => {
     try {
       const { dbkId, orderId } = req.params;
