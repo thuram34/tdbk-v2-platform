@@ -1288,6 +1288,11 @@ async function startServer() {
         supplier_registry: 'manage:suppliers',
         sales_counter: 'execute:sales',
       };
+      const branchScopedCapabilities = ['stock_control', 'stock_movements', 'supplier_registry', 'sales_counter'];
+      const effectiveBranchId = (req.query.branchId as string | undefined) || context.branchContext?.branchId;
+      if (branchScopedCapabilities.includes(capabilityId) && !effectiveBranchId) {
+        throw new KernelError('VALIDATION_ERROR', 'An active branch is required to read this retail record set.', 400, context.requestId);
+      }
       const requiredPermission = requiredReadPermission[capabilityId];
       if (requiredPermission && !context.principal.isMaster && !(context.principal.permissions || []).includes(requiredPermission)) {
         throw new KernelError('AUTHORIZATION_ERROR', `Missing ${requiredPermission} permission to read ${capabilityId} records.`, 403, context.requestId);
@@ -1296,7 +1301,7 @@ async function startServer() {
         context,
         dbkId,
         capabilityId,
-        req.query.branchId as string | undefined,
+        effectiveBranchId || (req.query.branchId as string | undefined),
       );
       const financialRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'BRANCH_MANAGER', 'OWNER_OPERATOR', 'FINANCE_VIEWER', 'DBK_ADMIN'];
       const canViewFinancials = context.principal.isMaster || (context.principal.roles || []).some((role) => financialRoles.includes(role));
@@ -1328,13 +1333,17 @@ async function startServer() {
     try {
       const { dbkId } = req.params;
       const authHeader = req.headers.authorization;
-      const branchId = req.query.branchId as string | undefined;
+      const requestedBranchId = req.query.branchId as string | undefined;
       const context = await securityContextFactory.createSecurityContext({
         authHeader,
         targetTenantId: dbkId,
-        targetBranchId: branchId,
+        targetBranchId: requestedBranchId,
         ipAddress: req.ip,
       });
+      const branchId = requestedBranchId || context.branchContext?.branchId;
+      if (!branchId) {
+        throw new KernelError('VALIDATION_ERROR', 'An active branch is required to load the POS catalogue.', 400, context.requestId);
+      }
       await masterAuthority.assertTenantAuthority(
         context.principal,
         dbkId,
