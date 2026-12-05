@@ -89,6 +89,20 @@ describe('RetailOrderService', () => {
     expect(stock.attributes.quantityReserved).toBe(2);
   });
 
+  it('prevents physical POS sales from consuming stock reserved for online orders', async () => {
+    await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
+      orderId: 'web_order_pos_guard', items: [{ inventoryRecordId: productId, quantity: 8 }],
+      customerName: 'Online Customer', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+    });
+    await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_reserved_guard', items: [{ inventoryRecordId: productId, quantity: 3 }],
+      paymentStatus: 'PAID', paymentMethod: 'CASH',
+    })).rejects.toThrow(/insufficient available stock/i);
+    const stock: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${productId}`);
+    expect(stock.attributes.quantityOnHand).toBe(10);
+    expect(stock.attributes.quantityReserved).toBe(8);
+  });
+
   it('does not reserve stock already reserved by another online order', async () => {
     await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
       orderId: 'web_order_003', items: [{ inventoryRecordId: productId, quantity: 8 }],
