@@ -306,7 +306,7 @@ export class SaleTransactionService {
         }
         const availableQuantity = quantityOnHand - quantityReserved;
         if (availableQuantity < quantity) {
-          fail(`Insufficient available stock for '${inventoryRecordId}': requested ${quantity}, available ${availableQuantity} (reserved ${quantityReserved}).`, context.requestId);
+          fail(`Insufficient stock available for '${inventoryRecordId}': requested ${quantity}, available ${availableQuantity} (reserved ${quantityReserved}).`, context.requestId);
         }
 
         preparedItems.push({
