@@ -137,6 +137,20 @@ describe('StockMovementService', () => {
     expect(await outboxRepository.getOutbox(tenantId, 'stock-movement-move_issue_001')).toBeNull();
   });
 
+  it('prevents stock issues from consuming quantities reserved for online orders', async () => {
+    await seedItem(sourceItemId, sourceBranchId, 10);
+    await firestoreClient.update(`/tenants/${tenantId}/entities/stock_control/records/${sourceItemId}`, {
+      attributes: { skuCode: 'SKU-001', quantityOnHand: 10, quantityReserved: 7, unitPrice: 100, itemName: 'Test Product' },
+    });
+    await expect(stockMovementService.recordMovement(makeContext(), tenantId, {
+      movementId: 'move_reserved_issue', movementType: 'ISSUE', inventoryRecordId: sourceItemId,
+      quantity: 4, reason: 'Attempt to issue reserved units',
+    })).rejects.toThrow(/reserved for online orders/i);
+    const item: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${sourceItemId}`);
+    expect(item.attributes.quantityOnHand).toBe(10);
+    expect(item.attributes.quantityReserved).toBe(7);
+  });
+
   it('makes identical retries idempotent and rejects movement ID reuse with different data', async () => {
     await seedItem(sourceItemId, sourceBranchId, 5);
     const input = {
