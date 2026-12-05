@@ -46,7 +46,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   }));
 
   const isStockControl = capabilityId === 'stock_control';
-  const isReadOnly = capabilityId === 'sales_counter';
+  const isReadOnly = capabilityId === 'sales_counter' || capabilityId === 'stock_movements';
   const displayFields = isReadOnly ? fields : fields.slice(1, 9);
 
   const loadRecords = async () => {
