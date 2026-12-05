@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { DbkExperienceResolved, ExperienceEntityRecord, ExperienceEntityField } from '../../experience/types';
 import { capabilityViewRegistry } from '../../experience/registry/viewRegistry';
 import { useAuth } from '../../client/AuthContext';
-import { Plus, Search, Filter, RefreshCw, CheckCircle2, FileText, Download } from 'lucide-react';
+import { Plus, Search, Filter, RefreshCw, CheckCircle2, FileText, Download, PackagePlus } from 'lucide-react';
 
 interface EntityListViewProps {
   experience: DbkExperienceResolved;
@@ -23,6 +23,11 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const { getIdToken } = useAuth();
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isReceiveModalOpen, setIsReceiveModalOpen] = useState(false);
+  const [receiveDraft, setReceiveDraft] = useState({ inventoryRecordId: '', quantity: '1', reason: 'Supplier delivery received', reference: '', movementId: '' });
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+  const [isReceiving, setIsReceiving] = useState(false);
+  const [receiveSuccess, setReceiveSuccess] = useState<string | null>(null);
 
   const viewDef = capabilityViewRegistry.getViewDefinition(capabilityId);
   const termKey = viewDef?.terminologyKey;
@@ -37,6 +42,8 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
     required: f.required,
     options: f.options,
   }));
+
+  const isStockControl = capabilityId === 'stock_control';
 
   const loadRecords = async () => {
     setIsLoading(true);
@@ -64,7 +71,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
   useEffect(() => {
     loadRecords();
-  }, [experience.dbkId, capabilityId]);
+  }, [experience.dbkId, capabilityId, experience.activeBranch.branchId]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +109,38 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
     await loadRecords();
   };
 
+  const handleReceiveStock = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const quantity = Number(receiveDraft.quantity);
+    if (!receiveDraft.inventoryRecordId || !Number.isSafeInteger(quantity) || quantity <= 0 || !receiveDraft.reason.trim()) {
+      setReceiveError('Select a product, enter a positive whole-number quantity, and provide a reason.');
+      return;
+    }
+    setIsReceiving(true);
+    setReceiveError(null);
+    setReceiveSuccess(null);
+    try {
+      const response = await onDispatchCommand('RECORD_STOCK_MOVEMENT', {
+        movementId: receiveDraft.movementId,
+        movementType: 'RECEIVE',
+        inventoryRecordId: receiveDraft.inventoryRecordId,
+        quantity,
+        reason: receiveDraft.reason.trim(),
+        reference: receiveDraft.reference.trim() || undefined,
+      });
+      if (response?.commandResponse?.success !== true) {
+        throw new Error(response?.commandResponse?.error?.message || 'Stock receipt was not accepted.');
+      }
+      setReceiveSuccess(`Received ${quantity} unit(s). Inventory movement ${receiveDraft.movementId} was posted.`);
+      setIsReceiveModalOpen(false);
+      await loadRecords();
+    } catch (error: any) {
+      setReceiveError(error?.message || 'Unable to receive stock.');
+    } finally {
+      setIsReceiving(false);
+    }
+  };
+
   const filteredRecords = records.filter((r) => {
     const term = searchTerm.toLowerCase();
     return (
@@ -132,6 +171,20 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
           </div>
 
           <div className="flex items-center space-x-2">
+            {isStockControl && (
+              <button
+                type='button'
+                onClick={() => {
+                  setReceiveError(null);
+                  setReceiveSuccess(null);
+                  setReceiveDraft({ inventoryRecordId: records[0]?.id || '', quantity: '1', reason: 'Supplier delivery received', reference: '', movementId: `move_${Date.now()}` });
+                  setIsReceiveModalOpen(true);
+                }}
+                className='flex items-center space-x-1.5 rounded border border-emerald-700 bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-600'
+              >
+                <PackagePlus className='h-3.5 w-3.5' /><span>Receive Stock</span>
+              </button>
+            )}
             <button
               onClick={() => setIsCreateModalOpen(true)}
               className="flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
@@ -163,6 +216,10 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
           />
         </div>
       </div>
+
+      {receiveSuccess && (
+        <div role='status' className='rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800'>{receiveSuccess}</div>
+      )}
 
       {loadError && (
         <div className="bg-red-950/30 border border-red-900 rounded-lg p-3 text-xs text-red-300" role="alert">
@@ -277,6 +334,42 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 <dd className="mt-1 text-xs text-neutral-200">{selectedRecord.updatedAt ? new Date(selectedRecord.updatedAt).toLocaleString() : '—'}</dd>
               </div>
             </dl>
+          </section>
+        </div>
+      )}
+
+      {isReceiveModalOpen && isStockControl && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4'>
+          <section role='dialog' aria-modal='true' aria-labelledby='receive-stock-title' className='w-full max-w-lg space-y-4 rounded-xl border border-neutral-700 bg-neutral-900 p-6 text-white'>
+            <div className='flex items-center justify-between border-b border-neutral-800 pb-3'>
+              <h2 id='receive-stock-title' className='text-base font-bold'>Receive supplier stock</h2>
+              <button type='button' onClick={() => setIsReceiveModalOpen(false)} className='rounded-lg px-3 py-2 text-xs text-neutral-300 hover:bg-neutral-800'>Close</button>
+            </div>
+            <p className='text-xs leading-5 text-neutral-400'>Post an auditable stock receipt. Use the supplier delivery note or invoice number as the reference.</p>
+            {receiveError && <div role='alert' className='rounded border border-rose-800 bg-rose-950/40 p-3 text-xs text-rose-300'>{receiveError}</div>}
+            <form onSubmit={handleReceiveStock} className='space-y-3'>
+              <label className='block text-xs text-neutral-300'>Product
+                <select required value={receiveDraft.inventoryRecordId} onChange={(event) => setReceiveDraft({ ...receiveDraft, inventoryRecordId: event.target.value })} className='mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-white'>
+                  <option value=''>Select product</option>
+                  {records.map((record) => <option key={record.id} value={record.id}>{String(record.attributes?.itemName || record.primaryIdentifier)} · {String(record.attributes?.skuCode || '')}</option>)}
+                </select>
+              </label>
+              <label className='block text-xs text-neutral-300'>Quantity received
+                <input type='number' min='1' step='1' required value={receiveDraft.quantity} onChange={(event) => setReceiveDraft({ ...receiveDraft, quantity: event.target.value })} className='mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-white' />
+              </label>
+              <label className='block text-xs text-neutral-300'>Supplier delivery / invoice reference
+                <input value={receiveDraft.reference} onChange={(event) => setReceiveDraft({ ...receiveDraft, reference: event.target.value })} placeholder='e.g. DN-00421' className='mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-white' />
+              </label>
+              <label className='block text-xs text-neutral-300'>Reason / notes
+                <textarea required value={receiveDraft.reason} onChange={(event) => setReceiveDraft({ ...receiveDraft, reason: event.target.value })} rows={2} className='mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-white' />
+              </label>
+              <div className='flex justify-end gap-2 border-t border-neutral-800 pt-3'>
+                <button type='button' onClick={() => setIsReceiveModalOpen(false)} className='rounded bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-200'>Cancel</button>
+                <button type='submit' disabled={isReceiving || records.length === 0} className='inline-flex items-center gap-2 rounded bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50'>
+                  {isReceiving ? <><RefreshCw className='h-3.5 w-3.5 animate-spin' /> Posting…</> : <><PackagePlus className='h-3.5 w-3.5' /> Post stock receipt</>}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}
