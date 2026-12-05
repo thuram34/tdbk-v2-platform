@@ -70,7 +70,7 @@ describe('Gate 04 — external side-effect identity and mapping', () => {
 
   it('normalizes legacy registry definitions to conservative Gate 04 defaults', () => {
     const context = {
-      principal: { id: 'master_gate04', tenantId: null, isMaster: true },
+      principal: { id: 'master_gate04', tenantId: null, branchId: null, isMaster: true, roles: ['TDBK_MASTER_ADMIN'], permissions: ['*'] },
       requestId: 'req_gate04_registry',
     } as any;
 
