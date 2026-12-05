@@ -240,6 +240,9 @@ export class ExperienceResolver {
         if (String(capabilityId) === 'sales_counter') {
           throw new KernelError('AUTHORIZATION_ERROR', 'Sales history is immutable. Create sales only through the authoritative EXECUTE_SALE command.', 403, context.requestId);
         }
+        if (String(capabilityId) === 'stock_movements') {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Stock movement records are immutable. Post movements only through the authoritative RECORD_STOCK_MOVEMENT command.', 403, context.requestId);
+        }
         let submittedRecord = record as ExperienceEntityRecord;
         if (String(capabilityId) === 'stock_control') {
           const activeBranchId = context.branchContext?.branchId;
