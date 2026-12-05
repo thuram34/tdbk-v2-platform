@@ -162,12 +162,12 @@ export class RetailOrderService {
         const reservationPath = path(tenantId, RESERVATION_ENTITY, reservationId);
         const priorReservation = await transaction.get(reservationPath);
         if (priorReservation) fail('A reservation already exists for this order line.', context.requestId, 409);
-        transaction.set(path(tenantId, 'stock_control', item.id), {
+        await transaction.set(path(tenantId, 'stock_control', item.id), {
           ...item.record,
           updatedAt: createdAt,
           attributes: { ...item.record.attributes, quantityReserved: item.reserved + item.quantity },
         });
-        transaction.set(reservationPath, {
+        await transaction.set(reservationPath, {
           id: reservationId, entityType: RESERVATION_ENTITY, primaryIdentifier: reservationId,
           secondaryIdentifier: input.orderId, status: 'ACTIVE', branchId,
           attributes: {
@@ -178,7 +178,7 @@ export class RetailOrderService {
         });
       }
 
-      transaction.set(orderPath, {
+      await transaction.set(orderPath, {
         id: input.orderId, entityType: ORDER_ENTITY, primaryIdentifier: input.orderId,
         secondaryIdentifier: input.customerName.trim(), status: 'PLACED', branchId,
         attributes: {
@@ -257,17 +257,17 @@ export class RetailOrderService {
           if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) || reserved < quantity) fail('Reserved stock balance is inconsistent; manual reconciliation is required.', context.requestId, 409);
           const consume = nextStatus === 'DISPATCHED';
           if (consume && onHand < quantity) fail('On-hand stock is below the reserved quantity; dispatch is blocked.', context.requestId, 409);
-          transaction.set(item.inventoryPath, {
+          await transaction.set(item.inventoryPath, {
             ...item.inventory, updatedAt: now,
             attributes: { ...inventoryAttributes, quantityOnHand: consume ? onHand - quantity : onHand, quantityReserved: reserved - quantity },
           });
-          transaction.set(path(tenantId, RESERVATION_ENTITY, item.reservationId), {
+          await transaction.set(path(tenantId, RESERVATION_ENTITY, item.reservationId), {
             ...item.reservation, status: consume ? 'CONSUMED' : 'RELEASED', updatedAt: now,
             attributes: { ...reservationAttributes, status: consume ? 'CONSUMED' : 'RELEASED', resolvedAt: now, resolvedBy: context.principal.id },
           });
           if (consume) {
             const movementId = `order_${orderId}_${String(reservationAttributes.inventoryRecordId)}`;
-            transaction.set(path(tenantId, MOVEMENT_ENTITY, movementId), {
+            await transaction.set(path(tenantId, MOVEMENT_ENTITY, movementId), {
               id: movementId, entityType: MOVEMENT_ENTITY, primaryIdentifier: movementId,
               secondaryIdentifier: orderId, status: 'POSTED', branchId,
               attributes: {
@@ -282,7 +282,7 @@ export class RetailOrderService {
         }
       }
 
-      transaction.set(orderPath, {
+      await transaction.set(orderPath, {
         ...order, status: nextStatus, updatedAt: now,
         attributes: { ...attributes, fulfilmentStatus: nextStatus, updatedAt: now, ...(nextStatus === 'CANCELLED' ? { cancelledAt: now } : {}), ...(nextStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}) },
       });
