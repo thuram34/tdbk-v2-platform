@@ -163,6 +163,17 @@ export class SaleTransactionService {
     if (paymentReference && paymentReference.length > 120) {
       fail('Payment reference must not exceed 120 characters.', context.requestId);
     }
+    const requestFingerprint = JSON.stringify({
+      items: [...uniqueItems]
+        .map(([inventoryRecordId, quantity]) => ({ inventoryRecordId, quantity }))
+        .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId)),
+      paymentStatus,
+      paymentMethod,
+      paymentReference: paymentReference ?? null,
+      customerName: input.customerName?.trim() || null,
+      notes: input.notes?.trim() || null,
+    });
+
     const salePath = entityPath(
       tenantId,
       SALE_CAPABILITY,
@@ -181,17 +192,39 @@ export class SaleTransactionService {
 
       if (existing) {
         const existingRecord = asRecord(existing);
-        const existingTotal = Number(
-          existingRecord.attributes?.totalAmountKes ?? 0,
-        );
+        const existingAttributes = existingRecord.attributes ?? {};
+        const existingFingerprint = existingAttributes.requestFingerprint;
+        if (typeof existingFingerprint === 'string') {
+          if (existingFingerprint !== requestFingerprint) {
+            fail('This sale ID has already been committed with different sale details.', context.requestId);
+          }
+        } else {
+          const existingItems = Array.isArray(existingAttributes.items)
+            ? existingAttributes.items as Array<Record<string, unknown>>
+            : [];
+          const existingShape = existingItems
+            .map((item) => ({ inventoryRecordId: String(item.inventoryRecordId), quantity: Number(item.quantity) }))
+            .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId));
+          const requestedShape = [...uniqueItems]
+            .map(([inventoryRecordId, quantity]) => ({ inventoryRecordId, quantity }))
+            .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId));
+          if (JSON.stringify(existingShape) !== JSON.stringify(requestedShape)) {
+            fail('This sale ID has already been committed with a different cart.', context.requestId);
+          }
+          if (existingAttributes.paymentMethod && existingAttributes.paymentMethod !== paymentMethod) {
+            fail('This sale ID has already been committed with a different payment method.', context.requestId);
+          }
+        }
 
         return {
           saleId: input.saleId,
-          totalAmountKes: existingTotal,
+          totalAmountKes: Number(existingAttributes.totalAmountKes ?? 0),
+          totalCostKes: typeof existingAttributes.totalCostKes === 'number' ? existingAttributes.totalCostKes : undefined,
+          grossProfitKes: typeof existingAttributes.grossProfitKes === 'number' ? existingAttributes.grossProfitKes : undefined,
           currency: 'KES',
           status: 'COMPLETED',
           idempotent: true,
-          eventId,
+          eventId: String(existingAttributes.eventId ?? eventId),
         };
       }
 
@@ -366,6 +399,7 @@ export class SaleTransactionService {
         branchId,
         attributes: {
           items: lines,
+          requestFingerprint,
           totalAmountKes,
           totalCostKes: allCostsCaptured ? totalCostKes : null,
           grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
@@ -408,6 +442,7 @@ export class SaleTransactionService {
             saleId: input.saleId,
             branchId,
             items: lines,
+            requestFingerprint,
             totalAmountKes,
             totalCostKes: allCostsCaptured ? totalCostKes : null,
             grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
