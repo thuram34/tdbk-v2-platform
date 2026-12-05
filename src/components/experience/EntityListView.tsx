@@ -85,7 +85,9 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
       .filter((field) => !(isStockControl && field.key === 'quantityOnHand'))
       .map((field) => {
         const value = formData[field.key];
-        if (value === '' || value === undefined || value === null) return [field.key, value];
+        if (value === '' || value === undefined || value === null) {
+          return [field.key, field.type === 'number' || field.type === 'currency' ? undefined : value];
+        }
         if (field.type === 'number' || field.type === 'currency') return [field.key, Number(value)];
         return [field.key, value];
       }));
