@@ -867,7 +867,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
   {
     capabilityId: 'barcode_pos',
     name: 'Barcode Retail POS Terminal',
-    description: 'High-speed barcode scanner checkout, till drawer integration',
+    description: 'Barcode scanning, multi-item checkout and browser-based receipt printing',
     category: 'POS',
     version: '1.0.0',
     supportedBlueprints: ['RETAIL'],
