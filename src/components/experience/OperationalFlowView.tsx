@@ -22,8 +22,8 @@ interface ReceiptSnapshot {
   branchName: string;
   businessName: string;
   customerName: string;
-  paymentStatus: 'PAID' | 'PENDING' | 'CREDIT';
-  paymentMethod: 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+  paymentStatus: 'PAID' | 'PENDING';
+  paymentMethod: 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER';
   paymentReference: string;
   lines: Array<{ name: string; code: string; quantity: number; unitPriceKes: number; lineTotalKes: number }>;
   totalAmountKes: number;
@@ -38,8 +38,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
   const [selectedProductId, setSelectedProductId] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerName, setCustomerName] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING' | 'CREDIT'>('PAID');
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT'>('CASH');
+  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING'>('PAID');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER'>('CASH');
   const [paymentReference, setPaymentReference] = useState('');
   const [saleId, setSaleId] = useState(() => `sale-${Date.now()}`);
   const [isLoadingInventory, setIsLoadingInventory] = useState(false);
@@ -171,9 +171,7 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
         status: 'SUCCESS',
         message: paymentStatus === 'PAID'
           ? 'Sale committed. Payment was recorded as paid.'
-          : paymentStatus === 'PENDING'
-            ? 'Sale committed. Payment remains pending verification.'
-            : 'Sale committed to the approved-credit workflow; reconcile the receivable.',
+          : 'Sale committed. Payment remains pending verification.'
         saleId: result.saleId || saleId,
         totalAmountKes: result.totalAmountKes,
         eventId: result.eventId,
@@ -257,12 +255,12 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
               <label className='block text-xs font-semibold text-neutral-600'>Customer name (optional)<input value={customerName} onChange={(event) => setCustomerName(event.target.value)} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm' /></label>
               <label className='block text-xs font-semibold text-neutral-600'>Payment method
                 <select value={paymentMethod} onChange={(event) => {
-                  const method = event.target.value as 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+                  const method = event.target.value as 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER';
                   setPaymentMethod(method);
-                  setPaymentStatus(method === 'MPESA' ? 'PENDING' : method === 'CREDIT' ? 'CREDIT' : 'PAID');
+                  setPaymentStatus(method === 'MPESA' ? 'PENDING' : 'PAID');
                   setPaymentReference('');
                 }} disabled={isProcessing} className='mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm'>
-                  <option value='CASH'>Cash</option><option value='MPESA'>M-Pesa — pending verification</option><option value='CARD'>Card — confirmed at terminal</option><option value='BANK_TRANSFER'>Bank transfer — confirmed</option><option value='CREDIT'>Approved customer credit</option>
+                  <option value='CASH'>Cash</option><option value='MPESA'>M-Pesa — pending verification</option><option value='CARD'>Card — confirmed at terminal</option><option value='BANK_TRANSFER'>Bank transfer — confirmed</option>
                 </select>
               </label>
               {paymentMethod === 'MPESA' && <label className='block text-xs font-semibold text-neutral-600'>M-Pesa reference (optional; not proof of payment)
