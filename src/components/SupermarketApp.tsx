@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Building2, CircleAlert, LoaderCircle, LogOut, ShieldCheck, Store } from 'lucide-react';
 import { useAuth } from '../client/AuthContext';
 import { listDbks } from '../client/masterControlApi';
@@ -25,6 +25,13 @@ export function SupermarketApp() {
     }
 
     let active = true;
+    const configuredDbkId = import.meta.env.VITE_SUPERMARKET_DBK_ID?.trim()
+      || new URLSearchParams(window.location.search).get('dbk')?.trim();
+    if (configuredDbkId) {
+      setSelectedDbkId(configuredDbkId);
+      setIsLoadingStores(false);
+      return () => { active = false; };
+    }
     setIsLoadingStores(true);
     setError(null);
 
@@ -56,10 +63,7 @@ export function SupermarketApp() {
     return () => { active = false; };
   }, [user]);
 
-  const selectedStore = useMemo(
-    () => dbks.find((dbk) => dbk.dbkId === selectedDbkId) || null,
-    [dbks, selectedDbkId],
-  );
+
 
   const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -139,8 +143,8 @@ export function SupermarketApp() {
     return <div className="flex min-h-screen items-center justify-center bg-[#F5F6F2] text-sm text-neutral-500"><LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> Loading your authorized store workspaces…</div>;
   }
 
-  if (selectedStore) {
-    return <DbkShell initialDbkId={selectedStore.dbkId} initialViewMode="WORKSPACE" standaloneSupermarket />;
+  if (selectedDbkId) {
+    return <DbkShell initialDbkId={selectedDbkId} initialViewMode="WORKSPACE" standaloneSupermarket />;
   }
 
   return (
