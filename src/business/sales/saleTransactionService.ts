@@ -300,8 +300,13 @@ export class SaleTransactionService {
         if (!Number.isFinite(unitPrice) || unitPrice < 0) {
           fail(`Inventory item '${inventoryRecordId}' has invalid unitPrice.`, context.requestId);
         }
-        if (quantityOnHand < quantity) {
-          fail(`Insufficient stock for '${inventoryRecordId}': requested ${quantity}, available ${quantityOnHand}.`, context.requestId);
+        const quantityReserved = Number(attributes.quantityReserved ?? 0);
+        if (!Number.isSafeInteger(quantityReserved) || quantityReserved < 0 || quantityReserved > quantityOnHand) {
+          fail(`Inventory item '${inventoryRecordId}' has invalid reserved quantity.`, context.requestId);
+        }
+        const availableQuantity = quantityOnHand - quantityReserved;
+        if (availableQuantity < quantity) {
+          fail(`Insufficient available stock for '${inventoryRecordId}': requested ${quantity}, available ${availableQuantity} (reserved ${quantityReserved}).`, context.requestId);
         }
 
         preparedItems.push({
