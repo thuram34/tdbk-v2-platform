@@ -153,6 +153,9 @@ export class SaleTransactionService {
     if (!['CASH', 'MPESA', 'CARD', 'BANK_TRANSFER', 'CREDIT'].includes(paymentMethod)) {
       fail('Unsupported payment method.', context.requestId);
     }
+    if (paymentMethod === 'CREDIT' || paymentStatus === 'CREDIT') {
+      fail('Customer credit is disabled until customer accounts, limits and receivables controls are configured.', context.requestId);
+    }
     if ((paymentMethod === 'CREDIT') !== (paymentStatus === 'CREDIT')) {
       fail('Credit payment method and credit payment status must be used together.', context.requestId);
     }
