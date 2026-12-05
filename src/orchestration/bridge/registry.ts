@@ -10,6 +10,7 @@ import {
 import { SecurityContext } from '../../kernel/types';
 import { auditLogger } from '../../kernel/audit/auditLogger';
 import { KernelError } from '../../kernel/errors/kernelErrors';
+import { masterAuthority } from '../../kernel/master/masterAuthority';
 const frontDoor = (minimumTier: 'FREE' | 'FOUNDATION' | 'GROWTH' | 'PRO' | 'ENTERPRISE', keys: string[]) => ({
   configurable: true as const,
   minimumTier,
@@ -169,7 +170,7 @@ class BridgeRegistryService {
     context: SecurityContext,
     definition: BridgeDefinition
   ): BridgeDefinition {
-    if (!context.principal.isMaster) {
+    if (!masterAuthority.isMasterAdmin(context.principal)) {
       auditLogger.logEvent(
         'AUTHORIZATION_DENIED',
         context.principal.id,
