@@ -114,6 +114,28 @@ describe('RetailOrderService', () => {
     })).rejects.toThrow(/insufficient available stock/i);
   });
 
+  it('releases expired unaccepted order reservations when the order queue is refreshed', async () => {
+    await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
+      orderId: 'web_order_expired', items: [{ inventoryRecordId: productId, quantity: 5 }],
+      customerName: 'Expired Customer', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+      reservationMinutes: 5,
+    });
+    await firestoreClient.update(`/tenants/${tenantId}/entities/retail_orders/records/web_order_expired`, {
+      attributes: {
+        channel: 'ONLINE', customerName: 'Expired Customer', customerPhone: '+254700000001',
+        fulfilmentType: 'PICKUP', items: [], totalAmountKes: 1250, paymentStatus: 'PENDING',
+        paymentMethod: 'CASH', fulfilmentStatus: 'PLACED',
+        reservationExpiresAt: new Date(Date.now() - 1000).toISOString(),
+        reservationIds: [`web_order_expired_${productId}`],
+      },
+    });
+    expect(await retailOrderService.expireStaleOrders(makeContext(), tenantId)).toBe(1);
+    const order: any = await firestoreClient.get(`/tenants/${tenantId}/entities/retail_orders/records/web_order_expired`);
+    const stock: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${productId}`);
+    expect(order.status).toBe('CANCELLED');
+    expect(stock.attributes.quantityReserved).toBe(0);
+  });
+
   it('releases reserved stock exactly once when an order is cancelled', async () => {
     await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
       orderId: 'web_order_005', items: [{ inventoryRecordId: productId, quantity: 4 }],
