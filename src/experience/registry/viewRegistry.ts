@@ -231,6 +231,8 @@ export class CapabilityViewRegistry {
         entitySchema: [
           { name: 'totalAmountKes', label: 'Sale Total (KES)', type: 'currency', required: false },
           { name: 'paymentStatus', label: 'Payment Status', type: 'status', required: false },
+          { name: 'paymentMethod', label: 'Payment Method', type: 'string', required: false },
+          { name: 'paymentReference', label: 'Payment Reference', type: 'string', required: false },
           { name: 'customerName', label: 'Customer', type: 'string', required: false },
           { name: 'completedAt', label: 'Completed At', type: 'date', required: false },
         ],
