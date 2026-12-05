@@ -1298,7 +1298,22 @@ async function startServer() {
         capabilityId,
         req.query.branchId as string | undefined,
       );
-      res.json({ status: 'SUCCESS', records });
+      const financialRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'BRANCH_MANAGER', 'OWNER_OPERATOR', 'FINANCE_VIEWER', 'DBK_ADMIN'];
+      const canViewFinancials = context.principal.isMaster || (context.principal.roles || []).some((role) => financialRoles.includes(role));
+      const responseRecords = capabilityId === 'sales_counter' && !canViewFinancials
+        ? records.map((record) => {
+            const attributes = record.attributes || {};
+            const { totalCostKes, grossProfitKes, ...safeAttributes } = attributes;
+            const safeItems = Array.isArray(attributes.items)
+              ? attributes.items.map((item) => {
+                  const { unitCostKes, lineCostKes, grossProfitKes: lineGrossProfitKes, ...safeItem } = item as Record<string, unknown>;
+                  return safeItem;
+                })
+              : attributes.items;
+            return { ...record, attributes: { ...safeAttributes, items: safeItems } };
+          })
+        : records;
+      res.json({ status: 'SUCCESS', records: responseRecords });
     } catch (err) {
       if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
       res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to read entity records' } });
