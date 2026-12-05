@@ -182,6 +182,8 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
       setCart([]);
       setCustomerName('');
       setPaymentReference('');
+      setPaymentMethod('CASH');
+      setPaymentStatus('PAID');
       setSaleId(`sale-${Date.now()}`);
       await loadInventory();
     } catch (error: any) {
