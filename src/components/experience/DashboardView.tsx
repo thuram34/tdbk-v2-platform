@@ -167,9 +167,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             {canViewFinancials && (
               <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
-                <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Gross profit</div>
+                <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Gross margin</div>
                 <div className='mt-2 text-xl font-black text-emerald-300'>{isRetailMetricsLoading ? '—' : retailMetrics.grossProfitAvailable && retailMetrics.grossProfitKes !== null ? formatKes(retailMetrics.grossProfitKes) : 'Cost data incomplete'}</div>
-                <div className='mt-1 text-[10px] text-neutral-500'>Net sales less recorded unit costs; not net profit</div>
+                <div className='mt-1 text-[10px] text-neutral-500'>Committed sales less recorded unit costs; before expenses and tax reconciliation</div>
               </div>
             )}
             <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
