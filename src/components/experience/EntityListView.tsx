@@ -68,18 +68,28 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const primaryId = formData[fields[0]?.key] || `ID-${Date.now().toString().slice(-4)}`;
-    const secondaryId = formData[fields[1]?.key] || '';
+    // Persist numeric schema fields as numbers, not HTML input strings. The
+    // authoritative POS transaction service validates numeric stock and prices.
+    const normalizedAttributes = Object.fromEntries(fields.map((field) => {
+      const value = formData[field.key];
+      if (value === '' || value === undefined || value === null) return [field.key, value];
+      if (field.type === 'number' || field.type === 'currency') return [field.key, Number(value)];
+      return [field.key, value];
+    }));
+    const primaryId = normalizedAttributes[fields[0]?.key] || `ID-${Date.now().toString().slice(-4)}`;
+    const secondaryId = normalizedAttributes[fields[1]?.key] || '';
+    const now = new Date().toISOString();
 
     const newRecord: ExperienceEntityRecord = {
       id: `rec_${Date.now()}`,
       entityType: capabilityId,
-      primaryIdentifier: primaryId,
-      secondaryIdentifier: secondaryId,
+      primaryIdentifier: String(primaryId),
+      secondaryIdentifier: String(secondaryId),
       status: formData.status || 'ACTIVE',
-      attributes: { ...formData },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      branchId: experience.activeBranch.branchId,
+      attributes: normalizedAttributes,
+      createdAt: now,
+      updatedAt: now,
     };
 
     await onDispatchCommand('SUBMIT_ENTITY', {
