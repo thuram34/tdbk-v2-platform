@@ -38,6 +38,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
   initialDbkId,
   initialViewMode = 'PORTFOLIO',
   onSwitchToMaster,
+  standaloneSupermarket = false,
 }) => {
   const { getIdToken, user } = useAuth();
   const [dbkList, setDbkList] = useState<Array<any>>([]);
