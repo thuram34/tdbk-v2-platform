@@ -856,7 +856,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
     supportedBlueprints: ['RETAIL'],
     dependencies: ['sales_counter'],
     requiredPermissions: ['execute:sales'],
-    requiredRoles: ['CASHIER', 'SHOP_MANAGER', 'TENANT_ADMIN'],
+    requiredRoles: ['CASHIER', 'STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN'],
     entitlementRequirements: { minimumTier: 'FOUNDATION' },
     configurationSchema: { requiresConfiguration: false },
     implementationStatus: 'SPECIFIED',
