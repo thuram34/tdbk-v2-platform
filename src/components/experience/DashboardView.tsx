@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../../client/AuthContext';
 import { DbkExperienceResolved, ExperienceWidget } from '../../experience/types';
-import { ArrowUpRight, ArrowDownRight, AlertTriangle, CheckCircle, Clock, Sparkles } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, AlertTriangle, CheckCircle, Clock, Sparkles, ShoppingCart, Package, Wallet } from 'lucide-react';
 
 interface DashboardViewProps {
   experience: DbkExperienceResolved;
@@ -14,6 +15,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDispatchCommand,
 }) => {
   const { dashboardWidgets, displayName, sector, subscriptionTier } = experience;
+  const { getIdToken } = useAuth();
+  const isRetail = sector === 'RETAIL';
+  const [retailMetrics, setRetailMetrics] = useState({
+    todaySalesKes: 0,
+    transactionsToday: 0,
+    pendingPaymentsKes: 0,
+    pendingPaymentsCount: 0,
+    lowStockCount: 0,
+    productCount: 0,
+  });
+  const [isRetailMetricsLoading, setIsRetailMetricsLoading] = useState(false);
+  const [retailMetricsError, setRetailMetricsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isRetail) return;
+    let cancelled = false;
+    const loadRetailMetrics = async () => {
+      setIsRetailMetricsLoading(true);
+      setRetailMetricsError(null);
+      try {
+        const idToken = await getIdToken();
+        if (!idToken) throw new Error('Session expired. Sign in again to load retail metrics.');
+        const branchQuery = `?branchId=${encodeURIComponent(experience.activeBranch.branchId)}`;
+        const headers = { Authorization: `Bearer ${idToken}` };
+        const [salesResponse, stockResponse] = await Promise.all([
+          fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/sales_counter${branchQuery}`, { headers }),
+          fetch(`/api/experience/entities/${encodeURIComponent(experience.dbkId)}/stock_control${branchQuery}`, { headers }),
+        ]);
+        const [salesData, stockData] = await Promise.all([
+          salesResponse.json().catch(() => ({})),
+          stockResponse.json().catch(() => ({})),
+        ]);
+        if (!salesResponse.ok || !stockResponse.ok) throw new Error('Retail metrics could not be loaded for the active branch.');
+        const sales = Array.isArray(salesData.records) ? salesData.records : [];
+        const stock = Array.isArray(stockData.records) ? stockData.records : [];
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
+        const todaySales = sales.filter((record: any) => {
+          const timestamp = record.attributes?.completedAt || record.createdAt;
+          return timestamp && new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date(timestamp)) === today;
+        });
+        const pending = todaySales.filter((record: any) => record.attributes?.paymentStatus === 'PENDING');
+        const lowStock = stock.filter((record: any) => {
+          const quantity = Number(record.attributes?.quantityOnHand);
+          const reorder = Number(record.attributes?.reorderLevel);
+          return Number.isFinite(quantity) && Number.isFinite(reorder) && quantity <= reorder;
+        });
+        const nextMetrics = {
+          todaySalesKes: todaySales.reduce((sum: number, record: any) => sum + Number(record.attributes?.totalAmountKes || 0), 0),
+          transactionsToday: todaySales.length,
+          pendingPaymentsKes: pending.reduce((sum: number, record: any) => sum + Number(record.attributes?.totalAmountKes || 0), 0),
+          pendingPaymentsCount: pending.length,
+          lowStockCount: lowStock.length,
+          productCount: stock.length,
+        };
+        if (!cancelled) setRetailMetrics(nextMetrics);
+      } catch (error: any) {
+        if (!cancelled) setRetailMetricsError(error?.message || 'Unable to load retail metrics.');
+      } finally {
+        if (!cancelled) setIsRetailMetricsLoading(false);
+      }
+    };
+    void loadRetailMetrics();
+    return () => { cancelled = true; };
+  }, [isRetail, experience.dbkId, experience.activeBranch.branchId, getIdToken]);
+
+  const formatKes = (value: number) => `KES ${value.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const renderTrend = (widget: ExperienceWidget) => {
     const trend = widget.data.trend;
@@ -72,6 +139,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {isRetail && (
+        <section className='space-y-3'>
+          <div className='flex items-center justify-between'>
+            <div>
+              <h2 className='text-sm font-bold text-white'>Retail trading snapshot</h2>
+              <p className='mt-1 text-[11px] text-neutral-400'>Live records for {experience.activeBranch.name} · Kenya time</p>
+            </div>
+            {isRetailMetricsLoading && <span className='text-[10px] text-neutral-500'>Refreshing…</span>}
+          </div>
+          {retailMetricsError && <div role='alert' className='rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200'>{retailMetricsError}</div>}
+          <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5'>
+            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+              <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Wallet className='h-3.5 w-3.5' /> Sales today</div>
+              <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : formatKes(retailMetrics.todaySalesKes)}</div>
+              <div className='mt-1 text-[10px] text-neutral-500'>Committed sales, including unpaid transactions</div>
+            </div>
+            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+              <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><ShoppingCart className='h-3.5 w-3.5' /> Transactions</div>
+              <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : retailMetrics.transactionsToday}</div>
+              <div className='mt-1 text-[10px] text-neutral-500'>Sales completed today</div>
+            </div>
+            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+              <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Clock className='h-3.5 w-3.5' /> Pending payments</div>
+              <div className='mt-2 text-xl font-black text-amber-300'>{isRetailMetricsLoading ? '—' : formatKes(retailMetrics.pendingPaymentsKes)}</div>
+              <div className='mt-1 text-[10px] text-neutral-500'>{retailMetrics.pendingPaymentsCount} transaction(s) awaiting confirmation</div>
+            </div>
+            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+              <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><AlertTriangle className='h-3.5 w-3.5' /> Low stock</div>
+              <div className='mt-2 text-xl font-black text-amber-300'>{isRetailMetricsLoading ? '—' : retailMetrics.lowStockCount}</div>
+              <div className='mt-1 text-[10px] text-neutral-500'>At or below configured reorder level</div>
+            </div>
+            <div className='rounded-lg border border-neutral-800 bg-neutral-900 p-4'>
+              <div className='flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400'><Package className='h-3.5 w-3.5' /> Product SKUs</div>
+              <div className='mt-2 text-xl font-black text-white'>{isRetailMetricsLoading ? '—' : retailMetrics.productCount}</div>
+              <div className='mt-1 text-[10px] text-neutral-500'>Products registered at this branch</div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Dynamic Widgets Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
