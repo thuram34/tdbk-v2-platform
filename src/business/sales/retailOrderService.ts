@@ -243,7 +243,7 @@ export class RetailOrderService {
     const orderPath = path(tenantId, ORDER_ENTITY, orderId);
     const allowed: Record<RetailOrderStatus, RetailOrderStatus[]> = {
       PLACED: ['ACCEPTED', 'CANCELLED'], ACCEPTED: ['PICKING', 'CANCELLED'],
-      PICKING: ['PACKED', 'CANCELLED'], PACKED: ['READY'], READY: ['DISPATCHED'],
+      PICKING: ['PACKED', 'CANCELLED'], PACKED: ['READY'], READY: ['DISPATCHED', 'COMPLETED'],
       DISPATCHED: ['COMPLETED'], COMPLETED: [], CANCELLED: [],
     };
     if (!Object.keys(allowed).includes(nextStatus)) fail('Unsupported order status.', context.requestId);
@@ -259,13 +259,17 @@ export class RetailOrderService {
       if (nextStatus === 'COMPLETED' && attributes.paymentStatus !== 'PAID') {
         fail('Order cannot be completed until payment has been received and recorded.', context.requestId, 409);
       }
+      if (nextStatus === 'COMPLETED' && current === 'READY' && attributes.fulfilmentType !== 'PICKUP') {
+        fail('Only pickup orders can be completed directly from ready status.', context.requestId, 409);
+      }
       if (nextStatus === 'DISPATCHED' && attributes.fulfilmentType !== 'DELIVERY') {
         fail('Pickup orders must be completed at collection, not dispatched.', context.requestId, 409);
       }
       const attributes = order.attributes ?? {};
       const reservationIds = Array.isArray(attributes.reservationIds) ? attributes.reservationIds.map(String) : [];
       const prepared: Array<{ reservationId: string; reservation: ExperienceEntityRecord; inventoryPath: string; inventory: ExperienceEntityRecord }> = [];
-      if (nextStatus === 'CANCELLED' || nextStatus === 'DISPATCHED') {
+      const consumeReservation = nextStatus === 'DISPATCHED' || (nextStatus === 'COMPLETED' && current === 'READY');
+      if (nextStatus === 'CANCELLED' || consumeReservation) {
         for (const reservationId of reservationIds) {
           const rawReservation = await transaction.get(path(tenantId, RESERVATION_ENTITY, reservationId));
           if (!rawReservation) throw new KernelError('CONFLICT', `Reservation '${reservationId}' is missing.`, 409, context.requestId);
@@ -291,7 +295,7 @@ export class RetailOrderService {
           const onHand = Number(inventoryAttributes.quantityOnHand);
           const reserved = Number(inventoryAttributes.quantityReserved ?? 0);
           if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(onHand) || !Number.isSafeInteger(reserved) || reserved < quantity) fail('Reserved stock balance is inconsistent; manual reconciliation is required.', context.requestId, 409);
-          const consume = nextStatus === 'DISPATCHED';
+          const consume = consumeReservation;
           if (consume && onHand < quantity) fail('On-hand stock is below the reserved quantity; dispatch is blocked.', context.requestId, 409);
           await transaction.set(item.inventoryPath, {
             ...item.inventory, updatedAt: now,
