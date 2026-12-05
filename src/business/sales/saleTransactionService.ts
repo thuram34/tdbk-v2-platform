@@ -133,6 +133,10 @@ export class SaleTransactionService {
         );
       }
 
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(item.inventoryRecordId)) {
+        fail('Inventory record ID contains unsupported characters.', context.requestId);
+      }
+
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
         fail(
           'Each sale item quantity must be a positive integer.',
@@ -199,6 +203,7 @@ export class SaleTransactionService {
 
       const now = new Date().toISOString();
       const lines: Array<Record<string, unknown>> = [];
+      const stockMovementIds: string[] = [];
       let totalAmountKes = 0;
 
       /*
@@ -300,6 +305,39 @@ export class SaleTransactionService {
           inventoryPath,
           updatedInventory,
         );
+
+        // Record the sale's stock deduction in the same transaction as the
+        // inventory update and sale. The stock ledger can never miss a sale.
+        const movementId = `sale_${input.saleId}_${inventoryRecordId}`;
+        const movementPath = entityPath(tenantId, 'stock_movements', movementId);
+        const movementRecord: ExperienceEntityRecord = {
+          id: movementId,
+          entityType: 'stock_movements',
+          primaryIdentifier: movementId,
+          secondaryIdentifier: input.saleId,
+          status: 'POSTED',
+          branchId,
+          attributes: {
+            movementType: 'ISSUE',
+            inventoryRecordId,
+            sourceBranchId: branchId,
+            destinationBranchId: null,
+            destinationInventoryRecordId: null,
+            quantity,
+            sourceBalanceBefore: quantityOnHand,
+            sourceBalanceAfter: quantityOnHand - quantity,
+            destinationBalanceAfter: null,
+            reason: 'Sale completed',
+            reference: input.saleId,
+            adjustmentDirection: null,
+            postedBy: context.principal.id,
+            postedAt: now,
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+        await transaction.set(movementPath, movementRecord);
+        stockMovementIds.push(movementId);
       }
 
       const saleRecord: ExperienceEntityRecord = {
@@ -316,6 +354,7 @@ export class SaleTransactionService {
           paymentStatus,
           paymentMethod,
           paymentReference: paymentReference ?? null,
+          stockMovementIds,
           customerName: input.customerName ?? null,
           notes: input.notes ?? null,
           completedAt: now,
@@ -355,6 +394,7 @@ export class SaleTransactionService {
             paymentStatus,
             paymentMethod,
             paymentReference: paymentReference ?? null,
+            stockMovementIds,
             completedAt: now,
           },
           metadata: {
