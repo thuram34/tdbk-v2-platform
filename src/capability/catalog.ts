@@ -146,7 +146,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
     supportedBlueprints: ['HARDWARE', 'RETAIL', 'ELECTRONICS', 'HOSPITALITY', 'HEALTHCARE'],
     dependencies: ['core_identity'],
     requiredPermissions: ['manage:suppliers'],
-    requiredRoles: ['PROCUREMENT_OFFICER', 'DBK_ADMIN'],
+    requiredRoles: ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'PROCUREMENT_OFFICER', 'DBK_ADMIN'],
     entitlementRequirements: { minimumTier: 'FREE' },
     configurationSchema: { requiresConfiguration: false },
     implementationStatus: 'SPECIFIED',
