@@ -18,6 +18,12 @@ export function SupermarketApp() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const previousTitle = document.title;
+    document.title = 'Supermarket Operations';
+    return () => { document.title = previousTitle; };
+  }, []);
+
+  useEffect(() => {
     if (!user) {
       setDbks([]);
       setSelectedDbkId(null);
