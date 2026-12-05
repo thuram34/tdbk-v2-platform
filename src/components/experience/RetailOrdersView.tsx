@@ -16,6 +16,7 @@ type RetailOrder = {
     paymentStatus?: string;
     paymentMethod?: string;
     reservationExpiresAt?: string;
+    createdAt?: string;
   };
 };
 
