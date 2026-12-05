@@ -5,7 +5,7 @@
   "objective": "Establish and verify a real retail DBK using TDBK's shared platform capabilities.",
   "status": "active",
   "createdAt": "2026-12-05T20:00:00+03:00",
-  "deadlineAt": "2026-12-06T20:00:00+03:00",
+  "deadlineAt": "2026-12-06T23:00:00+03:00",
   "repository": {
     "fullName": "thuram34/tdbk-v2-platform",
     "baseBranch": "main",
@@ -16,13 +16,14 @@
       "id": "inspect-prs-and-ci",
       "title": "Inspect LAB and supermarket changes",
       "objective": "Verify PR state, changed files, CI and deployment evidence.",
-      "status": "passed",
+      "status": "in_progress",
       "dependsOn": [],
       "actionClass": "read_only",
       "approvalRequired": false,
       "acceptanceCriteria": [
-        "Both PRs are open and unmerged.",
-        "Latest GitHub Actions checks are green."
+        "Both PRs remain open and unmerged.",
+        "Latest CI checks for the active LAB branch complete successfully.",
+        "Supermarket PR checks remain successful."
       ]
     },
     {
@@ -110,6 +111,15 @@
       "capturedAt": "2026-12-05T23:00:00+03:00",
       "source": "Connected browser inspection of tdbk-v2-platform.vercel.app and repository source inspection of src/client/firebase.ts, src/client/AuthContext.tsx, .env.example",
       "summary": "Live login page reports Firebase Authentication is not configured. Source guard requires non-empty VITE_FIREBASE_API_KEY and VITE_FIREBASE_PROJECT_ID. Exact missing Vercel variable and deployment scope remain unverified.",
+      "verified": true
+    },
+    {
+      "id": "lab-ci-progress",
+      "taskId": "inspect-prs-and-ci",
+      "kind": "workflow_run",
+      "capturedAt": "2026-12-05T23:05:00+03:00",
+      "source": "GitHub Actions runs 47564861483 and 47564861536 for commit 5d9680a1c793c017aeffe67f3d9f8833d946360e",
+      "summary": "TypeScript validation, lint, full TDBK V2 test suite and production build passed in TDBK V2 CI; Docker image validation is still running. Experience Studio validation has passed TypeScript validation and lint; its test suite is still running.",
       "verified": true
     }
   ]
