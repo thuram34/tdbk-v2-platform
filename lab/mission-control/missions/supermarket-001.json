@@ -20,58 +20,97 @@
       "dependsOn": [],
       "actionClass": "read_only",
       "approvalRequired": false,
-      "acceptanceCriteria": ["Both PRs are open and unmerged.", "Latest GitHub Actions checks are green."]
+      "acceptanceCriteria": [
+        "Both PRs are open and unmerged.",
+        "Latest GitHub Actions checks are green."
+      ]
     },
     {
       "id": "diagnose-auth-runtime",
       "title": "Diagnose live authentication configuration",
       "objective": "Identify why the deployed TDBK experience reports authentication is not configured.",
-      "status": "in_progress",
-      "dependsOn": ["inspect-prs-and-ci"],
+      "status": "blocked",
+      "dependsOn": [
+        "inspect-prs-and-ci"
+      ],
       "actionClass": "read_only",
       "approvalRequired": false,
-      "acceptanceCriteria": ["Identify the exact missing or mismatched configuration without exposing secret values.", "Verify the preview after any approved correction."]
+      "acceptanceCriteria": [
+        "Identify the exact missing or mismatched configuration without exposing secret values.",
+        "Verify the preview after an authorized environment correction."
+      ]
     },
     {
       "id": "verify-supermarket-preview",
       "title": "Verify supermarket preview",
       "objective": "Exercise the supermarket entry route and confirm the retail workspace resolves.",
       "status": "pending",
-      "dependsOn": ["diagnose-auth-runtime"],
+      "dependsOn": [
+        "diagnose-auth-runtime"
+      ],
       "actionClass": "read_only",
       "approvalRequired": false,
-      "acceptanceCriteria": ["Supermarket route loads.", "Authentication and DBK access resolve correctly."]
+      "acceptanceCriteria": [
+        "Supermarket route loads.",
+        "Authentication and DBK access resolve correctly."
+      ]
     },
     {
       "id": "retail-acceptance",
       "title": "Run retail acceptance tests",
       "objective": "Verify product setup, barcode checkout, stock receiving, sales history and receipts.",
       "status": "pending",
-      "dependsOn": ["verify-supermarket-preview"],
+      "dependsOn": [
+        "verify-supermarket-preview"
+      ],
       "actionClass": "read_only",
       "approvalRequired": false,
-      "acceptanceCriteria": ["Stock and sale writes are consistent.", "Role boundaries are enforced.", "Receipt output is correct."]
+      "acceptanceCriteria": [
+        "Stock and sale writes are consistent.",
+        "Role boundaries are enforced.",
+        "Receipt output is correct."
+      ]
     },
     {
       "id": "customer-ordering",
       "title": "Verify customer ordering path",
       "objective": "Establish the customer ordering entry point and document payment integration dependencies.",
       "status": "pending",
-      "dependsOn": ["retail-acceptance"],
+      "dependsOn": [
+        "retail-acceptance"
+      ],
       "actionClass": "reversible_change",
       "approvalRequired": false,
-      "acceptanceCriteria": ["Customer order journey is demonstrable.", "Unverified payment methods remain clearly pending."]
+      "acceptanceCriteria": [
+        "Customer order journey is demonstrable.",
+        "Unverified payment methods remain clearly pending."
+      ]
     },
     {
       "id": "production-release",
       "title": "Production release",
       "objective": "Release the verified supermarket experience after explicit operator approval.",
       "status": "pending",
-      "dependsOn": ["customer-ordering"],
+      "dependsOn": [
+        "customer-ordering"
+      ],
       "actionClass": "consequential",
       "approvalRequired": true,
-      "acceptanceCriteria": ["Explicit production approval is recorded.", "Post-deployment smoke tests pass."]
+      "acceptanceCriteria": [
+        "Explicit production approval is recorded.",
+        "Post-deployment smoke tests pass."
+      ]
     }
   ],
-  "evidence": []
+  "evidence": [
+    {
+      "id": "firebase-config-runtime-warning",
+      "taskId": "diagnose-auth-runtime",
+      "kind": "operator_note",
+      "capturedAt": "2026-12-05T23:00:00+03:00",
+      "source": "Connected browser inspection of tdbk-v2-platform.vercel.app and repository source inspection of src/client/firebase.ts, src/client/AuthContext.tsx, .env.example",
+      "summary": "Live login page reports Firebase Authentication is not configured. Source guard requires non-empty VITE_FIREBASE_API_KEY and VITE_FIREBASE_PROJECT_ID. Exact missing Vercel variable and deployment scope remain unverified.",
+      "verified": true
+    }
+  ]
 }
