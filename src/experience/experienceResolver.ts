@@ -237,6 +237,9 @@ export class ExperienceResolver {
         if (!capabilityId || !record) {
           throw new KernelError('VALIDATION_ERROR', 'Missing capabilityId or record payload', 400, context.requestId);
         }
+        if (String(capabilityId) === 'sales_counter') {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Sales history is immutable. Create sales only through the authoritative EXECUTE_SALE command.', 403, context.requestId);
+        }
         await entityEngine.savePersistentRecord(context, req.targetDbkId, String(capabilityId), record as any);
         updatedExperience = await this.resolveExperience(context, req.targetDbkId);
       } else if (req.commandType === 'START_WORKFLOW') {
