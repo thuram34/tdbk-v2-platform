@@ -4,7 +4,7 @@ import { workspaceManager } from '../platform/workspace/workspaceManager';
 import { dbkRegistry } from '../platform/dbkRegistry';
 import { dynamicNavigationEngine } from './navigation/navigationEngine';
 import { dashboardComposer } from './dashboard/dashboardComposer';
-import { DbkExperienceResolved, ExperienceCommandRequest, ExperienceCommandResponse, ExperienceDiscoveryItem } from './types';
+import { DbkExperienceResolved, ExperienceCommandRequest, ExperienceCommandResponse, ExperienceDiscoveryItem, ExperienceEntityRecord } from './types';
 import { masterAuthority } from '../kernel/master/masterAuthority';
 import { auditLogger } from '../kernel/audit/auditLogger';
 import { entityEngine } from './entity/entityEngine';
@@ -237,7 +237,68 @@ export class ExperienceResolver {
         if (!capabilityId || !record) {
           throw new KernelError('VALIDATION_ERROR', 'Missing capabilityId or record payload', 400, context.requestId);
         }
-        await entityEngine.savePersistentRecord(context, req.targetDbkId, String(capabilityId), record as any);
+        if (String(capabilityId) === 'sales_counter') {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Sales history is immutable. Create sales only through the authoritative EXECUTE_SALE command.', 403, context.requestId);
+        }
+        if (String(capabilityId) === 'stock_movements') {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Stock movement records are immutable. Post movements only through the authoritative RECORD_STOCK_MOVEMENT command.', 403, context.requestId);
+        }
+        const principalPermissions = context.principal.permissions || [];
+        if (!context.principal.isMaster && String(capabilityId) === 'stock_control' && !principalPermissions.includes('manage:stock')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'You do not have permission to manage supermarket inventory.', 403, context.requestId);
+        }
+        if (!context.principal.isMaster && String(capabilityId) === 'supplier_registry' && !principalPermissions.includes('manage:suppliers')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'You do not have permission to manage suppliers.', 403, context.requestId);
+        }
+        let submittedRecord = record as ExperienceEntityRecord;
+        if (String(capabilityId) === 'stock_control') {
+          const activeBranchId = context.branchContext?.branchId;
+          if (!activeBranchId) {
+            throw new KernelError('VALIDATION_ERROR', 'An active branch is required to create or edit supermarket inventory.', 400, context.requestId);
+          }
+          if (submittedRecord.branchId && submittedRecord.branchId !== activeBranchId) {
+            throw new KernelError('AUTHORIZATION_ERROR', 'Inventory records must remain within the active branch.', 403, context.requestId);
+          }
+          const attributes = submittedRecord.attributes || {};
+          const quantityOnHand = attributes.quantityOnHand;
+          const unitPrice = attributes.unitPrice;
+          const unitCostKes = attributes.unitCostKes;
+          const reorderLevel = attributes.reorderLevel;
+          if (!String(attributes.skuCode || '').trim() || !String(attributes.itemName || '').trim() || !String(attributes.unitOfMeasure || '').trim()) {
+            throw new KernelError('VALIDATION_ERROR', 'SKU, product name and unit of measure are required.', 400, context.requestId);
+          }
+          if (typeof quantityOnHand !== 'number' || !Number.isSafeInteger(quantityOnHand) || quantityOnHand < 0) {
+            throw new KernelError('VALIDATION_ERROR', 'Opening stock must be a non-negative whole number.', 400, context.requestId);
+          }
+          if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+            throw new KernelError('VALIDATION_ERROR', 'Selling price must be a non-negative numeric KES amount.', 400, context.requestId);
+          }
+          if (typeof unitCostKes !== 'number' || !Number.isFinite(unitCostKes) || unitCostKes < 0) {
+            throw new KernelError('VALIDATION_ERROR', 'Unit cost must be a non-negative numeric KES amount.', 400, context.requestId);
+          }
+          if (reorderLevel !== undefined && (!Number.isSafeInteger(reorderLevel) || Number(reorderLevel) < 0)) {
+            throw new KernelError('VALIDATION_ERROR', 'Reorder level must be a non-negative whole number.', 400, context.requestId);
+          }
+          const skuCode = String(attributes.skuCode).trim().toLowerCase();
+          const barcode = String(attributes.barcode || '').trim();
+          const existingProducts = await entityEngine.listPersistentRecords(
+            context,
+            req.targetDbkId,
+            'stock_control',
+            activeBranchId,
+          );
+          const duplicateProduct = existingProducts.find((product) => {
+            if (product.id === submittedRecord.id) return false;
+            const existingSku = String(product.attributes?.skuCode || '').trim().toLowerCase();
+            const existingBarcode = String(product.attributes?.barcode || '').trim();
+            return existingSku === skuCode || (barcode.length > 0 && existingBarcode === barcode);
+          });
+          if (duplicateProduct) {
+            throw new KernelError('VALIDATION_ERROR', 'SKU or barcode already exists in this branch.', 409, context.requestId);
+          }
+          submittedRecord = { ...submittedRecord, branchId: activeBranchId };
+        }
+        await entityEngine.savePersistentRecord(context, req.targetDbkId, String(capabilityId), submittedRecord);
         updatedExperience = await this.resolveExperience(context, req.targetDbkId);
       } else if (req.commandType === 'START_WORKFLOW') {
         const workflowId = String(req.payload?.workflowId || '');

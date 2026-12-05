@@ -24,7 +24,7 @@ function makeContext(overrides: Partial<SecurityContext> = {}): SecurityContext 
       tenantId,
       branchId: sourceBranchId,
       roles: ['STORE_OWNER'],
-      permissions: ['manage:inventory', 'manage:stock'],
+      permissions: ['manage:stock'],
       authTime: Date.now(),
       tokenSource: 'JWT',
     },
@@ -161,7 +161,7 @@ describe('StockMovementService', () => {
       principal: {
         ...makeContext().principal,
         roles: ['TENANT_ADMIN', 'STORE_OWNER'],
-        permissions: ['manage:inventory', 'manage:stock', 'manage:stock:transfer'],
+        permissions: ['manage:stock', 'manage:stock:transfer'],
       },
     });
     const result = await stockMovementService.recordMovement(tenantWideContext, tenantId, {
@@ -191,7 +191,7 @@ describe('StockMovementService', () => {
       principal: {
         ...makeContext().principal,
         roles: ['TENANT_ADMIN', 'STORE_OWNER'],
-        permissions: ['manage:inventory', 'manage:stock', 'manage:stock:transfer'],
+        permissions: ['manage:stock', 'manage:stock:transfer'],
       },
     });
     await expect(stockMovementService.recordMovement(tenantWideContext, tenantId, {

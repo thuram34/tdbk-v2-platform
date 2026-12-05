@@ -118,7 +118,7 @@ export class StockMovementService {
       context.principal,
       'manage',
       'inventory:movement',
-      { tenantId, branchId, requiredPermission: 'manage:inventory', requestId: context.requestId },
+      { tenantId, branchId, requiredPermission: 'manage:stock', requestId: context.requestId },
     );
     if (!authorization.allowed) {
       throw new KernelError('AUTHORIZATION_ERROR', authorization.reason, 403, context.requestId);

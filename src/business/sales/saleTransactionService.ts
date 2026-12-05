@@ -15,6 +15,8 @@ export interface ExecuteSaleInput {
   saleId: string;
   items: SaleItemInput[];
   paymentStatus?: 'PAID' | 'PENDING' | 'CREDIT';
+  paymentMethod?: 'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER' | 'CREDIT';
+  paymentReference?: string;
   customerName?: string;
   notes?: string;
 }
@@ -22,6 +24,8 @@ export interface ExecuteSaleInput {
 export interface ExecuteSaleResult {
   saleId: string;
   totalAmountKes: number;
+  totalCostKes?: number;
+  grossProfitKes?: number;
   currency: 'KES';
   status: 'COMPLETED';
   idempotent: boolean;
@@ -49,14 +53,6 @@ function asRecord(value: unknown): ExperienceEntityRecord {
   }
 
   return value as ExperienceEntityRecord;
-}
-
-function asNumber(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`Invalid numeric field: ${field}`);
-  }
-
-  return value;
 }
 
 export class SaleTransactionService {
@@ -131,6 +127,10 @@ export class SaleTransactionService {
         );
       }
 
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(item.inventoryRecordId)) {
+        fail('Inventory record ID contains unsupported characters.', context.requestId);
+      }
+
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
         fail(
           'Each sale item quantity must be a positive integer.',
@@ -145,7 +145,34 @@ export class SaleTransactionService {
       );
     }
 
+    // Reject disabled credit inputs before deriving the supported payment unions.
+    // This keeps CREDIT explicitly unsupported without weakening the runtime contract.
+    if (input.paymentMethod === 'CREDIT' || input.paymentStatus === 'CREDIT') {
+      fail('Customer credit is disabled until customer accounts, limits and receivables controls are configured.', context.requestId);
+    }
     const paymentStatus = input.paymentStatus ?? 'PENDING';
+    const paymentMethod = input.paymentMethod ?? 'CASH';
+    const paymentReference = input.paymentReference?.trim();
+    if (!['CASH', 'MPESA', 'CARD', 'BANK_TRANSFER'].includes(paymentMethod)) {
+      fail('Unsupported payment method.', context.requestId);
+    }
+    if (paymentMethod === 'MPESA' && paymentStatus === 'PAID') {
+      fail('M-Pesa payments must remain pending until a verified payment callback is reconciled.', context.requestId);
+    }
+    if (paymentReference && paymentReference.length > 120) {
+      fail('Payment reference must not exceed 120 characters.', context.requestId);
+    }
+    const requestFingerprint = JSON.stringify({
+      items: [...uniqueItems]
+        .map(([inventoryRecordId, quantity]) => ({ inventoryRecordId, quantity }))
+        .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId)),
+      paymentStatus,
+      paymentMethod,
+      paymentReference: paymentReference ?? null,
+      customerName: input.customerName?.trim() || null,
+      notes: input.notes?.trim() || null,
+    });
+
     const salePath = entityPath(
       tenantId,
       SALE_CAPABILITY,
@@ -164,23 +191,60 @@ export class SaleTransactionService {
 
       if (existing) {
         const existingRecord = asRecord(existing);
-        const existingTotal = Number(
-          existingRecord.attributes?.totalAmountKes ?? 0,
-        );
+        const existingAttributes = existingRecord.attributes ?? {};
+        const existingFingerprint = existingAttributes.requestFingerprint;
+        if (typeof existingFingerprint === 'string') {
+          if (existingFingerprint !== requestFingerprint) {
+            fail('This sale ID has already been committed with different sale details.', context.requestId);
+          }
+        } else {
+          const existingItems = Array.isArray(existingAttributes.items)
+            ? existingAttributes.items as Array<Record<string, unknown>>
+            : [];
+          const existingShape = existingItems
+            .map((item) => ({ inventoryRecordId: String(item.inventoryRecordId), quantity: Number(item.quantity) }))
+            .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId));
+          const requestedShape = [...uniqueItems]
+            .map(([inventoryRecordId, quantity]) => ({ inventoryRecordId, quantity }))
+            .sort((a, b) => a.inventoryRecordId.localeCompare(b.inventoryRecordId));
+          if (JSON.stringify(existingShape) !== JSON.stringify(requestedShape)) {
+            fail('This sale ID has already been committed with a different cart.', context.requestId);
+          }
+          if (existingAttributes.paymentMethod && existingAttributes.paymentMethod !== paymentMethod) {
+            fail('This sale ID has already been committed with a different payment method.', context.requestId);
+          }
+          if (existingAttributes.paymentStatus && existingAttributes.paymentStatus !== paymentStatus) {
+            fail('This sale ID has already been committed with a different payment status.', context.requestId);
+          }
+          if (existingAttributes.paymentReference && existingAttributes.paymentReference !== paymentReference) {
+            fail('This sale ID has already been committed with a different payment reference.', context.requestId);
+          }
+          if (existingAttributes.customerName && String(existingAttributes.customerName).trim() !== (input.customerName?.trim() || '')) {
+            fail('This sale ID has already been committed for a different customer.', context.requestId);
+          }
+          if (existingAttributes.notes && String(existingAttributes.notes).trim() !== (input.notes?.trim() || '')) {
+            fail('This sale ID has already been committed with different notes.', context.requestId);
+          }
+        }
 
         return {
           saleId: input.saleId,
-          totalAmountKes: existingTotal,
+          totalAmountKes: Number(existingAttributes.totalAmountKes ?? 0),
+          totalCostKes: typeof existingAttributes.totalCostKes === 'number' ? existingAttributes.totalCostKes : undefined,
+          grossProfitKes: typeof existingAttributes.grossProfitKes === 'number' ? existingAttributes.grossProfitKes : undefined,
           currency: 'KES',
           status: 'COMPLETED',
           idempotent: true,
-          eventId,
+          eventId: String(existingAttributes.eventId ?? eventId),
         };
       }
 
       const now = new Date().toISOString();
       const lines: Array<Record<string, unknown>> = [];
+      const stockMovementIds: string[] = [];
       let totalAmountKes = 0;
+      let totalCostKes = 0;
+      let allCostsCaptured = true;
 
       /*
        * Every inventory read happens INSIDE the same Firestore
@@ -189,82 +253,103 @@ export class SaleTransactionService {
        * This prevents two concurrent sales from both spending
        * the same stock balance.
        */
+      const preparedItems: Array<{
+        inventoryRecordId: string;
+        quantity: number;
+        inventoryPath: string;
+        inventory: ExperienceEntityRecord;
+        attributes: Record<string, unknown>;
+        quantityOnHand: number;
+        unitPrice: number;
+        unitCostKes: number | null;
+      }> = [];
+
+      // Phase one: perform every transaction read and validate the complete cart
+      // before issuing any writes. Firestore requires reads before writes.
       for (const [inventoryRecordId, quantity] of uniqueItems) {
-        const inventoryPath = entityPath(
-          tenantId,
-          INVENTORY_CAPABILITY,
-          inventoryRecordId,
-        );
-
+        const inventoryPath = entityPath(tenantId, INVENTORY_CAPABILITY, inventoryRecordId);
         const rawInventory = await transaction.get(inventoryPath);
-
         if (!rawInventory) {
-          fail(
-            `Inventory item '${inventoryRecordId}' was not found.`,
-            context.requestId,
-          );
+          fail(`Inventory item '${inventoryRecordId}' was not found.`, context.requestId);
         }
-
         const inventory = asRecord(rawInventory);
-
         if (inventory.branchId !== branchId) {
-          fail(
-            `Inventory item '${inventoryRecordId}' belongs to another branch.`,
-            context.requestId,
-          );
+          fail(`Inventory item '${inventoryRecordId}' belongs to another branch.`, context.requestId);
         }
 
         const attributes = inventory.attributes ?? {};
+        const rawQuantityOnHand = attributes.quantityOnHand;
+        const quantityOnHand = rawQuantityOnHand === undefined || rawQuantityOnHand === null || rawQuantityOnHand === ''
+          ? Number.NaN
+          : Number(rawQuantityOnHand);
+        const rawUnitPrice = attributes.unitPrice;
+        const unitPrice = rawUnitPrice === undefined || rawUnitPrice === null || rawUnitPrice === ''
+          ? Number.NaN
+          : Number(rawUnitPrice);
+        const unitCostValue = attributes.unitCostKes;
+        const parsedUnitCost = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
+          ? Number.NaN
+          : Number(unitCostValue);
+        const unitCostKes = Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0
+          ? parsedUnitCost
+          : null;
 
-        const quantityOnHand = asNumber(
-          attributes.quantityOnHand,
-          'quantityOnHand',
-        );
-
-        const unitPrice = asNumber(
-          attributes.unitPrice,
-          'unitPrice',
-        );
-
-        if (
-          !Number.isInteger(quantityOnHand) ||
-          quantityOnHand < 0
-        ) {
-          fail(
-            `Inventory item '${inventoryRecordId}' has invalid quantityOnHand.`,
-            context.requestId,
-          );
+        if (!Number.isSafeInteger(quantityOnHand) || quantityOnHand < 0) {
+          fail(`Inventory item '${inventoryRecordId}' has invalid quantityOnHand.`, context.requestId);
         }
-
-        if (unitPrice < 0) {
-          fail(
-            `Inventory item '${inventoryRecordId}' has invalid unitPrice.`,
-            context.requestId,
-          );
+        if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+          fail(`Inventory item '${inventoryRecordId}' has invalid unitPrice.`, context.requestId);
         }
-
         if (quantityOnHand < quantity) {
-          fail(
-            `Insufficient stock for '${inventoryRecordId}': requested ${quantity}, available ${quantityOnHand}.`,
-            context.requestId,
-          );
+          fail(`Insufficient stock for '${inventoryRecordId}': requested ${quantity}, available ${quantityOnHand}.`, context.requestId);
         }
+
+        preparedItems.push({
+          inventoryRecordId,
+          quantity,
+          inventoryPath,
+          inventory,
+          attributes,
+          quantityOnHand,
+          unitPrice,
+          unitCostKes,
+        });
+      }
+
+      // Phase two: all reads are complete; now write stock, immutable movements,
+      // the sale and the outbox event atomically.
+      for (const prepared of preparedItems) {
+        const {
+          inventoryRecordId,
+          quantity,
+          inventoryPath,
+          inventory,
+          attributes,
+          quantityOnHand,
+          unitPrice,
+          unitCostKes,
+        } = prepared;
 
         const lineTotal = quantity * unitPrice;
         totalAmountKes += lineTotal;
+        const lineCostKes = unitCostKes === null ? null : quantity * unitCostKes;
+        const lineGrossProfitKes = lineCostKes === null ? null : lineTotal - lineCostKes;
+        if (lineCostKes === null) {
+          allCostsCaptured = false;
+        } else {
+          totalCostKes += lineCostKes;
+        }
 
         lines.push({
           inventoryRecordId,
-          skuCode:
-            attributes.skuCode ??
-            inventory.primaryIdentifier,
-          itemName:
-            attributes.itemName ??
-            inventory.secondaryIdentifier ??
-            inventory.primaryIdentifier,
+          skuCode: attributes.skuCode ?? inventory.primaryIdentifier,
+          itemName: attributes.itemName ?? inventory.secondaryIdentifier ?? inventory.primaryIdentifier,
           quantity,
           unitPriceKes: unitPrice,
+          unitCostKes,
+          lineCostKes,
           lineTotalKes: lineTotal,
+          grossProfitKes: lineGrossProfitKes,
         });
 
         const updatedInventory: ExperienceEntityRecord = {
@@ -272,15 +357,41 @@ export class SaleTransactionService {
           updatedAt: now,
           attributes: {
             ...attributes,
-            quantityOnHand:
-              quantityOnHand - quantity,
+            quantityOnHand: quantityOnHand - quantity,
           },
         };
+        await transaction.set(inventoryPath, updatedInventory);
 
-        await transaction.set(
-          inventoryPath,
-          updatedInventory,
-        );
+        const movementId = `sale_${input.saleId}_${inventoryRecordId}`;
+        const movementPath = entityPath(tenantId, 'stock_movements', movementId);
+        const movementRecord: ExperienceEntityRecord = {
+          id: movementId,
+          entityType: 'stock_movements',
+          primaryIdentifier: movementId,
+          secondaryIdentifier: input.saleId,
+          status: 'POSTED',
+          branchId,
+          attributes: {
+            movementType: 'ISSUE',
+            inventoryRecordId,
+            sourceBranchId: branchId,
+            destinationBranchId: null,
+            destinationInventoryRecordId: null,
+            quantity,
+            sourceBalanceBefore: quantityOnHand,
+            sourceBalanceAfter: quantityOnHand - quantity,
+            destinationBalanceAfter: null,
+            reason: 'Sale completed',
+            reference: input.saleId,
+            adjustmentDirection: null,
+            postedBy: context.principal.id,
+            postedAt: now,
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+        await transaction.set(movementPath, movementRecord);
+        stockMovementIds.push(movementId);
       }
 
       const saleRecord: ExperienceEntityRecord = {
@@ -292,9 +403,15 @@ export class SaleTransactionService {
         branchId,
         attributes: {
           items: lines,
+          requestFingerprint,
           totalAmountKes,
+          totalCostKes: allCostsCaptured ? totalCostKes : null,
+          grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
           currency: 'KES',
           paymentStatus,
+          paymentMethod,
+          paymentReference: paymentReference ?? null,
+          stockMovementIds,
           customerName: input.customerName ?? null,
           notes: input.notes ?? null,
           completedAt: now,
@@ -329,9 +446,15 @@ export class SaleTransactionService {
             saleId: input.saleId,
             branchId,
             items: lines,
+            requestFingerprint,
             totalAmountKes,
+            totalCostKes: allCostsCaptured ? totalCostKes : null,
+            grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : null,
             currency: 'KES',
             paymentStatus,
+            paymentMethod,
+            paymentReference: paymentReference ?? null,
+            stockMovementIds,
             completedAt: now,
           },
           metadata: {
@@ -346,6 +469,8 @@ export class SaleTransactionService {
       return {
         saleId: input.saleId,
         totalAmountKes,
+        totalCostKes: allCostsCaptured ? totalCostKes : undefined,
+        grossProfitKes: allCostsCaptured ? totalAmountKes - totalCostKes : undefined,
         currency: 'KES',
         status: 'COMPLETED',
         idempotent: false,

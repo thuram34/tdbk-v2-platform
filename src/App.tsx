@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { SupermarketApp } from './components/SupermarketApp';
 import { CircleAlert } from 'lucide-react';
 import { DbkApp } from './components/experience/DbkApp';
 import { OwnerCommandCenter } from './components/master/OwnerCommandCenter';
@@ -14,7 +15,7 @@ import type { DbkIdentity } from './platform/types';
 
 type PublicView = 'FLOW' | 'LOGIN';
 
-export default function App() {
+function TdbkApp() {
   const { user, loading, signOutUser } = useAuth();
   const [publicView, setPublicView] = useState<PublicView>('FLOW');
   const [showBusinessDiscovery, setShowBusinessDiscovery] = useState(false);
@@ -231,4 +232,12 @@ export default function App() {
       }}
     />
   );
+}
+
+
+export default function App() {
+  if (typeof window !== 'undefined' && (window.location.pathname === '/supermarket' || window.location.pathname === '/supermarket/')) {
+    return <SupermarketApp />;
+  }
+  return <TdbkApp />;
 }
