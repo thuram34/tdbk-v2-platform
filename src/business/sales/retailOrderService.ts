@@ -186,7 +186,7 @@ export class RetailOrderService {
           fulfilmentType: input.fulfilmentType, deliveryAddress: input.deliveryAddress?.trim() ?? null,
           deliveryInstructions: input.deliveryInstructions?.trim() ?? null, notes: input.notes?.trim() ?? null,
           items: lines, totalAmountKes, currency: 'KES', paymentStatus: 'PENDING',
-          paymentMethod: 'UNSELECTED', fulfilmentStatus: 'PLACED', reservationExpiresAt,
+          paymentMethod: 'CASH', fulfilmentStatus: 'PLACED', reservationExpiresAt,
           requestFingerprint, reservationIds: prepared.map((item) => `${input.orderId}_${item.id}`),
           createdAt, updatedAt: createdAt,
         },
@@ -203,6 +203,36 @@ export class RetailOrderService {
       }, transaction, context.principal.id);
 
       return { orderId: input.orderId, status: 'PLACED', totalAmountKes, currency: 'KES', reservationExpiresAt, idempotent: false };
+    });
+  }
+
+  async recordCashPayment(context: SecurityContext, dbkId: string, orderId: string): Promise<{ orderId: string; paymentStatus: 'PAID'; idempotent: boolean }> {
+    const { tenantId, branchId } = assertBranchContext(context, dbkId);
+    if (!/^[A-Za-z0-9_-]{3,120}$/.test(orderId)) fail('Invalid order ID.', context.requestId);
+    await authorize(context, tenantId, branchId, 'RECORD_ORDER_CASH_PAYMENT');
+    const orderPath = path(tenantId, ORDER_ENTITY, orderId);
+    return firestoreClient.runTransaction(async (transaction) => {
+      const raw = await transaction.get(orderPath);
+      if (!raw) throw new KernelError('NOT_FOUND', 'Order was not found.', 404, context.requestId);
+      const order = asRecord(raw);
+      if (order.branchId !== branchId) throw new KernelError('AUTHORIZATION_ERROR', 'Order belongs to another branch.', 403, context.requestId);
+      const attributes = order.attributes ?? {};
+      if (attributes.paymentMethod !== 'CASH') fail('Only cash-on-collection or cash-on-delivery orders can be recorded through this action.', context.requestId, 409);
+      if (attributes.paymentStatus === 'PAID') return { orderId, paymentStatus: 'PAID', idempotent: true };
+      if (order.status === 'CANCELLED' || order.status === 'COMPLETED') fail('Payment cannot be recorded for a cancelled or completed order.', context.requestId, 409);
+      const now = new Date().toISOString();
+      await transaction.set(orderPath, {
+        ...order, updatedAt: now,
+        attributes: { ...attributes, paymentStatus: 'PAID', paymentReceivedAt: now, paymentReceivedBy: context.principal.id, updatedAt: now },
+      });
+      await outboxEngine.enqueueEvent(tenantId, {
+        eventId: `retail-order-${orderId}-cash-paid`, eventType: 'retail.order.payment_received', eventVersion: 'v1',
+        occurredAt: now, tenantId, branchId, principalId: context.principal.id,
+        correlationId: context.correlationId, causationId: context.requestId,
+        source: 'RetailOrderService', payload: { orderId, paymentMethod: 'CASH', paymentStatus: 'PAID' },
+        metadata: { requestId: context.requestId, command: 'RECORD_ORDER_CASH_PAYMENT' },
+      }, transaction, context.principal.id);
+      return { orderId, paymentStatus: 'PAID', idempotent: false };
     });
   }
 
@@ -226,6 +256,12 @@ export class RetailOrderService {
       const current = order.status as RetailOrderStatus;
       if (current === nextStatus) return { orderId, status: current, idempotent: true };
       if (!allowed[current]?.includes(nextStatus)) fail(`Order cannot move from ${current} to ${nextStatus}.`, context.requestId, 409);
+      if (nextStatus === 'COMPLETED' && attributes.paymentStatus !== 'PAID') {
+        fail('Order cannot be completed until payment has been received and recorded.', context.requestId, 409);
+      }
+      if (nextStatus === 'DISPATCHED' && attributes.fulfilmentType !== 'DELIVERY') {
+        fail('Pickup orders must be completed at collection, not dispatched.', context.requestId, 409);
+      }
       const attributes = order.attributes ?? {};
       const reservationIds = Array.isArray(attributes.reservationIds) ? attributes.reservationIds.map(String) : [];
       const prepared: Array<{ reservationId: string; reservation: ExperienceEntityRecord; inventoryPath: string; inventory: ExperienceEntityRecord }> = [];
