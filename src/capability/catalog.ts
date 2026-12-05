@@ -196,7 +196,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
     capabilityId: 'retail_orders',
     name: 'Online Retail Orders & Fulfilment',
     description: 'Branch-scoped online order lifecycle, stock reservation, collection and delivery fulfilment',
-    category: 'ORDERS',
+    category: 'SALES',
     version: '1.0.0',
     supportedBlueprints: ['RETAIL'],
     dependencies: ['sales_counter'],
