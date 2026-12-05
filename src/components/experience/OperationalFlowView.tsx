@@ -264,7 +264,13 @@ export const OperationalFlowView: React.FC<OperationalFlowViewProps> = ({ experi
       )}
     </div>
     {receiptSnapshot && (
-      <div className='hidden print:block mx-auto w-[72mm] bg-white p-2 font-mono text-[10px] text-black'>
+      <style>{`@media print {
+  @page { size: 80mm auto; margin: 3mm; }
+  body * { visibility: hidden !important; }
+  #retail-receipt, #retail-receipt * { visibility: visible !important; }
+  #retail-receipt { display: block !important; position: absolute; left: 0; top: 0; width: 72mm; }
+}`}</style>
+      <div id='retail-receipt' className='hidden print:block mx-auto w-[72mm] bg-white p-2 font-mono text-[10px] text-black'>
         <div className='text-center'>
           <div className='text-sm font-bold'>{receiptSnapshot.businessName}</div>
           <div>{receiptSnapshot.branchName}</div>
