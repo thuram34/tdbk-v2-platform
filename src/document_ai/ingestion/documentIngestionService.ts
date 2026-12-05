@@ -99,7 +99,7 @@ export class DocumentIngestionService {
     }
 
     // 2. Authoritative Branch Scoping Check
-    if (ctx.principal.branchId && ctx.principal.branchId !== req.branchId && !ctx.principal.isMaster) {
+    if (ctx.principal.branchId && ctx.principal.branchId !== req.branchId && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError(
         'AUTHORIZATION_DENIED' as any,
         `Caller branch ${ctx.principal.branchId} cannot ingest documents for branch ${req.branchId}`,
