@@ -106,6 +106,7 @@ export class RetailOrderService {
     const { tenantId, branchId } = assertBranchContext(context, dbkId);
     validateOrderInput(input, context.requestId);
     await authorize(context, tenantId, branchId, 'CREATE_ONLINE_ORDER');
+    await this.expireStaleOrders(context, dbkId);
 
     const quantities = new Map<string, number>();
     for (const item of input.items) quantities.set(item.inventoryRecordId, (quantities.get(item.inventoryRecordId) ?? 0) + item.quantity);
@@ -206,6 +207,22 @@ export class RetailOrderService {
     });
   }
 
+  async expireStaleOrders(context: SecurityContext, dbkId: string): Promise<number> {
+    const { tenantId, branchId } = assertBranchContext(context, dbkId);
+    await authorize(context, tenantId, branchId, 'EXPIRE_ONLINE_ORDER_RESERVATIONS');
+    const orders = await firestoreClient.listCollection<ExperienceEntityRecord>(`/tenants/${tenantId}/entities/${ORDER_ENTITY}/records`);
+    const now = Date.now();
+    let expired = 0;
+    for (const order of orders) {
+      if (order.branchId !== branchId || order.status !== 'PLACED') continue;
+      const expiresAt = Date.parse(String(order.attributes?.reservationExpiresAt || ''));
+      if (!Number.isFinite(expiresAt) || expiresAt > now) continue;
+      await this.transitionOrder(context, dbkId, order.id, 'CANCELLED');
+      expired++;
+    }
+    return expired;
+  }
+
   async recordCashPayment(context: SecurityContext, dbkId: string, orderId: string): Promise<{ orderId: string; paymentStatus: 'PAID'; idempotent: boolean }> {
     const { tenantId, branchId } = assertBranchContext(context, dbkId);
     if (!/^[A-Za-z0-9_-]{3,120}$/.test(orderId)) fail('Invalid order ID.', context.requestId);
@@ -257,6 +274,10 @@ export class RetailOrderService {
       const current = order.status as RetailOrderStatus;
       if (current === nextStatus) return { orderId, status: current, idempotent: true };
       if (!allowed[current]?.includes(nextStatus)) fail(`Order cannot move from ${current} to ${nextStatus}.`, context.requestId, 409);
+      const reservationExpiresAt = Date.parse(String(attributes.reservationExpiresAt || ''));
+      if (current === 'PLACED' && nextStatus === 'ACCEPTED' && Number.isFinite(reservationExpiresAt) && reservationExpiresAt <= Date.now()) {
+        fail('This order reservation has expired. Refresh the order queue so the reserved stock can be released.', context.requestId, 409);
+      }
       if (nextStatus === 'COMPLETED' && attributes.paymentStatus !== 'PAID') {
         fail('Order cannot be completed until payment has been received and recorded.', context.requestId, 409);
       }
@@ -324,7 +345,7 @@ export class RetailOrderService {
 
       await transaction.set(orderPath, {
         ...order, status: nextStatus, updatedAt: now,
-        attributes: { ...attributes, fulfilmentStatus: nextStatus, updatedAt: now, ...(nextStatus === 'CANCELLED' ? { cancelledAt: now } : {}), ...(nextStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}) },
+        attributes: { ...attributes, fulfilmentStatus: nextStatus, updatedAt: now, ...(nextStatus === 'ACCEPTED' ? { reservationExpiresAt: null } : {}), ...(nextStatus === 'CANCELLED' ? { cancelledAt: now } : {}), ...(nextStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}) },
       });
       await outboxEngine.enqueueEvent(tenantId, {
         eventId: `retail-order-${orderId}-${nextStatus.toLowerCase()}`,
