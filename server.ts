@@ -1308,17 +1308,15 @@ async function startServer() {
       const responseRecords = capabilityId === 'sales_counter' && !canViewFinancials
         ? records.map((record) => {
             const attributes = record.attributes || {};
-            const safeAttributes = { ...attributes };
-            delete safeAttributes.totalCostKes;
-            delete safeAttributes.grossProfitKes;
+            const safeAttributes = Object.fromEntries(
+              Object.entries(attributes).filter(([key]) => key !== 'totalCostKes' && key !== 'grossProfitKes'),
+            );
             const safeItems = Array.isArray(attributes.items)
-              ? attributes.items.map((item) => {
-                  const safeItem = { ...(item as Record<string, unknown>) };
-                  delete safeItem.unitCostKes;
-                  delete safeItem.lineCostKes;
-                  delete safeItem.grossProfitKes;
-                  return safeItem;
-                })
+              ? attributes.items.map((item) => Object.fromEntries(
+                  Object.entries(item as Record<string, unknown>).filter(([key]) =>
+                    key !== 'unitCostKes' && key !== 'lineCostKes' && key !== 'grossProfitKes',
+                  ),
+                ))
               : attributes.items;
             return { ...record, attributes: { ...safeAttributes, items: safeItems } };
           })
