@@ -1407,6 +1407,8 @@ async function startServer() {
       if (!context.principal.isMaster && !(context.principal.permissions || []).includes('execute:sales')) {
         throw new KernelError('AUTHORIZATION_ERROR', 'Online order access requires execute:sales permission.', 403, context.requestId);
       }
+      const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      await retailOrderService.expireStaleOrders(context, dbkId);
       const records = await entityEngine.listPersistentRecords(context, dbkId, 'retail_orders', context.branchContext.branchId);
       return res.json({ status: 'SUCCESS', records });
     } catch (err) {
