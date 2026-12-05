@@ -119,7 +119,7 @@ export const INITIAL_BLUEPRINT_CATALOG: Blueprint[] = [
       { id: 'till_reconciliation', name: 'Till Shift & Cashier Audit', category: 'FINANCE', isDefault: true, description: 'Cashier shift opening, closing & variance tracking' },
       { id: 'expiry_alerts', name: 'FMCG Expiry Date Tracking', category: 'INVENTORY', isDefault: false, description: 'Alerts for expiring food & chemical stock' },
     ],
-    defaultRoles: ['SHOP_MANAGER', 'CASHIER', 'STOCK_CLERK'],
+    defaultRoles: ['STORE_OWNER', 'SHOP_MANAGER', 'CASHIER', 'STOCK_CLERK'],
     supportedDocumentTypes: ['TILL_RECEIPT', 'STOCK_TAKE_SHEET', 'SUPPLIER_GRN'],
     supportedCommunicationChannels: ['SMS', 'WHATSAPP'],
     financialNeeds: ['TILL_RECONCILIATION', 'DAILY_CASH_SUMMARY'],
