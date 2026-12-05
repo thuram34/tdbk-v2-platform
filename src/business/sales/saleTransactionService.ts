@@ -254,77 +254,82 @@ export class SaleTransactionService {
        * This prevents two concurrent sales from both spending
        * the same stock balance.
        */
+      const preparedItems: Array<{
+        inventoryRecordId: string;
+        quantity: number;
+        inventoryPath: string;
+        inventory: ExperienceEntityRecord;
+        attributes: Record<string, unknown>;
+        quantityOnHand: number;
+        unitPrice: number;
+        unitCostKes: number | null;
+      }> = [];
+
+      // Phase one: perform every transaction read and validate the complete cart
+      // before issuing any writes. Firestore requires reads before writes.
       for (const [inventoryRecordId, quantity] of uniqueItems) {
-        const inventoryPath = entityPath(
-          tenantId,
-          INVENTORY_CAPABILITY,
-          inventoryRecordId,
-        );
-
+        const inventoryPath = entityPath(tenantId, INVENTORY_CAPABILITY, inventoryRecordId);
         const rawInventory = await transaction.get(inventoryPath);
-
         if (!rawInventory) {
-          fail(
-            `Inventory item '${inventoryRecordId}' was not found.`,
-            context.requestId,
-          );
+          fail(`Inventory item '${inventoryRecordId}' was not found.`, context.requestId);
         }
-
         const inventory = asRecord(rawInventory);
-
         if (inventory.branchId !== branchId) {
-          fail(
-            `Inventory item '${inventoryRecordId}' belongs to another branch.`,
-            context.requestId,
-          );
+          fail(`Inventory item '${inventoryRecordId}' belongs to another branch.`, context.requestId);
         }
 
         const attributes = inventory.attributes ?? {};
-
         const rawQuantityOnHand = attributes.quantityOnHand;
-        const parsedQuantityOnHand = rawQuantityOnHand === undefined || rawQuantityOnHand === null || rawQuantityOnHand === ''
+        const quantityOnHand = rawQuantityOnHand === undefined || rawQuantityOnHand === null || rawQuantityOnHand === ''
           ? Number.NaN
           : Number(rawQuantityOnHand);
-        const quantityOnHand = parsedQuantityOnHand;
-
         const rawUnitPrice = attributes.unitPrice;
-        const parsedUnitPrice = rawUnitPrice === undefined || rawUnitPrice === null || rawUnitPrice === ''
+        const unitPrice = rawUnitPrice === undefined || rawUnitPrice === null || rawUnitPrice === ''
           ? Number.NaN
           : Number(rawUnitPrice);
-        const unitPrice = parsedUnitPrice;
         const unitCostValue = attributes.unitCostKes;
         const parsedUnitCost = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
           ? Number.NaN
           : Number(unitCostValue);
-        // Legacy stock records may not have a valid cost. Do not block checkout;
-        // mark margin incomplete instead of inventing a cost basis.
         const unitCostKes = Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0
           ? parsedUnitCost
           : null;
 
-        if (
-          !Number.isSafeInteger(quantityOnHand) ||
-          quantityOnHand < 0
-        ) {
-          fail(
-            `Inventory item '${inventoryRecordId}' has invalid quantityOnHand.`,
-            context.requestId,
-          );
+        if (!Number.isSafeInteger(quantityOnHand) || quantityOnHand < 0) {
+          fail(`Inventory item '${inventoryRecordId}' has invalid quantityOnHand.`, context.requestId);
         }
-
         if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-          fail(
-            `Inventory item '${inventoryRecordId}' has invalid unitPrice.`,
-            context.requestId,
-          );
+          fail(`Inventory item '${inventoryRecordId}' has invalid unitPrice.`, context.requestId);
+        }
+        if (quantityOnHand < quantity) {
+          fail(`Insufficient stock for '${inventoryRecordId}': requested ${quantity}, available ${quantityOnHand}.`, context.requestId);
         }
 
-        if (quantityOnHand < quantity) {
-          fail(
-            `Insufficient stock for '${inventoryRecordId}': requested ${quantity}, available ${quantityOnHand}.`,
-            context.requestId,
-          );
-        }
+        preparedItems.push({
+          inventoryRecordId,
+          quantity,
+          inventoryPath,
+          inventory,
+          attributes,
+          quantityOnHand,
+          unitPrice,
+          unitCostKes,
+        });
+      }
+
+      // Phase two: all reads are complete; now write stock, immutable movements,
+      // the sale and the outbox event atomically.
+      for (const prepared of preparedItems) {
+        const {
+          inventoryRecordId,
+          quantity,
+          inventoryPath,
+          inventory,
+          attributes,
+          quantityOnHand,
+          unitPrice,
+          unitCostKes,
+        } = prepared;
 
         const lineTotal = quantity * unitPrice;
         totalAmountKes += lineTotal;
@@ -338,13 +343,8 @@ export class SaleTransactionService {
 
         lines.push({
           inventoryRecordId,
-          skuCode:
-            attributes.skuCode ??
-            inventory.primaryIdentifier,
-          itemName:
-            attributes.itemName ??
-            inventory.secondaryIdentifier ??
-            inventory.primaryIdentifier,
+          skuCode: attributes.skuCode ?? inventory.primaryIdentifier,
+          itemName: attributes.itemName ?? inventory.secondaryIdentifier ?? inventory.primaryIdentifier,
           quantity,
           unitPriceKes: unitPrice,
           unitCostKes,
@@ -358,18 +358,11 @@ export class SaleTransactionService {
           updatedAt: now,
           attributes: {
             ...attributes,
-            quantityOnHand:
-              quantityOnHand - quantity,
+            quantityOnHand: quantityOnHand - quantity,
           },
         };
+        await transaction.set(inventoryPath, updatedInventory);
 
-        await transaction.set(
-          inventoryPath,
-          updatedInventory,
-        );
-
-        // Record the sale's stock deduction in the same transaction as the
-        // inventory update and sale. The stock ledger can never miss a sale.
         const movementId = `sale_${input.saleId}_${inventoryRecordId}`;
         const movementPath = entityPath(tenantId, 'stock_movements', movementId);
         const movementRecord: ExperienceEntityRecord = {
