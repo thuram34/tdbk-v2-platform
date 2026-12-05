@@ -283,6 +283,28 @@ describe('SaleTransactionService', () => {
     expect(stock.attributes.quantityOnHand).toBe(10);
   });
 
+  it('SALE_10: rejects reuse of a sale ID with a different cart', async () => {
+    await seedInventory(10, 100);
+    await saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_010',
+      items: [{ inventoryRecordId, quantity: 1 }],
+      paymentStatus: 'PAID',
+      paymentMethod: 'CASH',
+    });
+
+    await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_010',
+      items: [{ inventoryRecordId, quantity: 2 }],
+      paymentStatus: 'PAID',
+      paymentMethod: 'CASH',
+    })).rejects.toThrow(/different sale details/i);
+
+    const stock: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/${inventoryRecordId}`,
+    );
+    expect(stock.attributes.quantityOnHand).toBe(9);
+  });
+
   it('SALE_02: insufficient stock rolls back stock, sale and outbox', async () => {
     await seedInventory(1, 100);
 
