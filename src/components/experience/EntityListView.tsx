@@ -45,6 +45,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
   }));
 
   const isStockControl = capabilityId === 'stock_control';
+  const isReadOnly = capabilityId === 'sales_counter';
 
   const loadRecords = async () => {
     setIsLoading(true);
@@ -188,6 +189,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
                 <PackagePlus className='h-3.5 w-3.5' /><span>Receive Stock</span>
               </button>
             )}
+            {!isReadOnly && (
             <button
               onClick={() => setIsCreateModalOpen(true)}
               className="flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
@@ -195,6 +197,7 @@ export const EntityListView: React.FC<EntityListViewProps> = ({
               <Plus className="w-3.5 h-3.5" />
               <span>Add New {singularName}</span>
             </button>
+            )}
 
             <button
               onClick={loadRecords}
