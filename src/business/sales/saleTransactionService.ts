@@ -244,15 +244,17 @@ export class SaleTransactionService {
 
         const attributes = inventory.attributes ?? {};
 
-        const quantityOnHand = asNumber(
-          attributes.quantityOnHand,
-          'quantityOnHand',
-        );
+        const rawQuantityOnHand = attributes.quantityOnHand;
+        const parsedQuantityOnHand = rawQuantityOnHand === undefined || rawQuantityOnHand === null || rawQuantityOnHand === ''
+          ? Number.NaN
+          : Number(rawQuantityOnHand);
+        const quantityOnHand = parsedQuantityOnHand;
 
-        const unitPrice = asNumber(
-          attributes.unitPrice,
-          'unitPrice',
-        );
+        const rawUnitPrice = attributes.unitPrice;
+        const parsedUnitPrice = rawUnitPrice === undefined || rawUnitPrice === null || rawUnitPrice === ''
+          ? Number.NaN
+          : Number(rawUnitPrice);
+        const unitPrice = parsedUnitPrice;
         const unitCostValue = attributes.unitCostKes;
         const parsedUnitCost = unitCostValue === undefined || unitCostValue === null || unitCostValue === ''
           ? Number.NaN
