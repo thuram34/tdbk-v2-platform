@@ -109,7 +109,7 @@ export class RetailOrderService {
       throw new KernelError('AUTHORIZATION_ERROR', 'Public order submission requires a public shopper context.', 403, context.requestId);
     }
     await authorize(context, tenantId, branchId, 'CREATE_ONLINE_ORDER');
-    await this.expireStaleOrders(context, dbkId);
+    if (!publicSubmission) await this.expireStaleOrders(context, dbkId);
 
     const quantities = new Map<string, number>();
     for (const item of input.items) quantities.set(item.inventoryRecordId, (quantities.get(item.inventoryRecordId) ?? 0) + item.quantity);
