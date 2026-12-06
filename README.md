@@ -80,6 +80,6 @@ The retail blueprint can be opened through a dedicated application entry at `/su
 - For a staff deployment, set `VITE_SUPERMARKET_DBK_ID` to the provisioned retail DBK identifier. Alternatively, an authorized operator can open `/supermarket?dbk=DBK_ID`.
 - The DBK identifier is configuration, not an authorization credential. Tenant, branch and capability permissions are still enforced by the API on every request.
 - The standalone navigation exposes only retail operations: overview, barcode POS, inventory, stock movements, suppliers and authorized settings.
-- Vercel rewrites the standalone entry to the Vite SPA document; the Express production server already serves the SPA fallback for application paths.
+- The production Node/Express service on Cloud Run serves the Vite SPA and authenticated API from one origin; Express provides the SPA fallback for application paths.
 
 The standalone entry now includes branch-scoped cashier shift opening/closing and cash drawer variance reconciliation. Live Daraja, eTIMS and offline sync remain separate integrations; release acceptance is tracked in the supermarket implementation plan.
