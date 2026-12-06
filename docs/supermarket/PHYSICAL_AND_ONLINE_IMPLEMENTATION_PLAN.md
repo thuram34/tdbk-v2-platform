@@ -43,6 +43,7 @@ This is a customer-facing business experience powered by TDBK, not a duplicated 
 - One provisioned retail_v1 DBK and one active branch.
 - Staff access and role permissions.
 - Product setup, barcode POS, cash checkout, receipt and stock receiving.
+- Cashier shift opening/closing, cash expense capture and cash drawer variance reconciliation.
 - Public storefront for that same branch.
 - Cart, checkout, order creation, order status and customer contact details.
 - Atomic stock reservation shared with POS.
@@ -105,7 +106,7 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 
 ## Current baseline and blockers
 
-The existing supermarket PR already contains the dedicated staff entry, retail DBK reuse, branch-aware POS/inventory/supplier/sales views, stock movement ledger, server-side sale stock deductions and payment-pending safeguards. The current implementation now includes branch-scoped cashier shift opening/closing, atomic cash-sale accumulation and drawer variance reconciliation. Live Daraja, eTIMS, offline sync, full procurement, refunds and physical hardware acceptance remain separate work items.
+The existing supermarket PR already contains the dedicated staff entry, retail DBK reuse, branch-aware POS/inventory/supplier/sales views, stock movement ledger, server-side sale stock deductions and payment-pending safeguards. The current implementation now includes branch-scoped cashier shift opening/closing, atomic cash-sale accumulation, branch expense capture, cash-expense deductions and drawer variance reconciliation. Live Daraja, eTIMS, offline sync, full procurement, refunds and physical hardware acceptance remain separate work items.
 
 The deployed TDBK login previously reported Firebase Authentication was not configured. The exact Vercel environment variable and deployment scope were not verified. This runtime blocker must be diagnosed before preview acceptance. No production deployment or merge is authorized by this plan.
 
