@@ -7,6 +7,7 @@ import { HealthStatus } from '../types';
 import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { eventBus } from '../../orchestration/events/eventBus';
 import { bridgeRegistry } from '../../orchestration/bridge/registry';
+import { pubSubTransport } from '../../orchestration/events/pubsubTransport';
 
 export class HealthMonitoringService {
   public getLiveStatus(): HealthStatus {
@@ -26,6 +27,7 @@ export class HealthMonitoringService {
       audit: true,
       firestore: false,
       eventBus: false,
+      pubSub: false,
       bridgeAdapters: false,
     };
 
@@ -46,6 +48,12 @@ export class HealthMonitoringService {
     }
 
     components.eventBus = eventBus.isReady();
+    if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true' || process.env.TDBK_PERSISTENCE_DRIVER === 'test_memory') {
+      components.pubSub = true;
+    } else {
+      const pubSubHealth = await pubSubTransport.health();
+      components.pubSub = pubSubHealth.status === 'HEALTHY';
+    }
 
     const requiredBridgeIds = ['bridge_mpesa', 'bridge_etims', 'bridge_whatsapp'];
     components.bridgeAdapters = requiredBridgeIds.every((bridgeId) => {
@@ -58,7 +66,7 @@ export class HealthMonitoringService {
       );
     });
 
-    const allReady = components.firestore && components.eventBus && components.bridgeAdapters;
+    const allReady = components.firestore && components.eventBus && components.pubSub && components.bridgeAdapters;
 
     return {
       status: allReady ? 'HEALTHY' : 'DEGRADED',

@@ -266,6 +266,105 @@ describe('TDBK V2 — Production Identity & Claims Management', () => {
     ).rejects.toThrow(AuthorizationError);
   });
 
+  it('TEST E1: Ordinary tenant members cannot administer identities or grant elevated roles', async () => {
+    const ordinaryContext: SecurityContext = {
+      requestId: 'req_test_ordinary_identity_admin',
+      correlationId: 'corr_test_ordinary_identity_admin',
+      timestamp: new Date().toISOString(),
+      principal: {
+        id: 'usr_ordinary_staff',
+        email: 'staff@tenant1.co.ke',
+        isMaster: false,
+        tenantId: 'tenant1',
+        branchId: 'HQ',
+        roles: ['STAFF'],
+        permissions: ['POS_OPERATE'],
+        authTime: Math.floor(Date.now() / 1000),
+        tokenSource: 'JWT',
+      },
+      tenantContext: null,
+      branchContext: null,
+    };
+
+    await expect(
+      tdbkIdentityService.assignTenantRole(ordinaryContext, {
+        targetUid: 'usr_escalation_target',
+        tenantId: 'tenant1',
+        role: 'TENANT_ADMIN',
+      })
+    ).rejects.toThrow(AuthorizationError);
+
+    await expect(
+      tdbkIdentityService.assignTenantRole(ordinaryContext, {
+        targetUid: 'usr_escalation_target',
+        tenantId: 'tenant1',
+        role: 'STAFF',
+        permissions: ['*'],
+      })
+    ).rejects.toThrow(AuthorizationError);
+
+    await expect(
+      tdbkIdentityService.provisionTdbkIdentity(ordinaryContext, {
+        uid: 'usr_escalation_target',
+        tenantId: 'tenant1',
+        roles: ['STAFF'],
+      })
+    ).rejects.toThrow(AuthorizationError);
+
+    await expect(
+      tdbkIdentityService.promoteToOwnerOperator(ordinaryContext, 'usr_escalation_target', 'tenant1')
+    ).rejects.toThrow(AuthorizationError);
+  });
+
+  it('TEST E2: Tenant identity administrators cannot move an existing identity across tenants', async () => {
+    mockFirebaseStore.set('usr_cross_tenant_target', {
+      uid: 'usr_cross_tenant_target',
+      email: 'target@tenant2.co.ke',
+      customClaims: {},
+    });
+    await tdbkIdentityService.provisionTdbkIdentity(masterContext, {
+      uid: 'usr_cross_tenant_target',
+      email: 'target@tenant2.co.ke',
+      tenantId: 'tenant2',
+      roles: ['STAFF'],
+    });
+
+    const tenantAdminContext: SecurityContext = {
+      requestId: 'req_test_cross_tenant_identity',
+      correlationId: 'corr_test_cross_tenant_identity',
+      timestamp: new Date().toISOString(),
+      principal: {
+        id: 'usr_tenant1_admin',
+        email: 'admin@tenant1.co.ke',
+        isMaster: false,
+        tenantId: 'tenant1',
+        branchId: 'HQ',
+        roles: ['TENANT_ADMIN'],
+        permissions: ['STAFF_MANAGE'],
+        authTime: Math.floor(Date.now() / 1000),
+        tokenSource: 'JWT',
+      },
+      tenantContext: null,
+      branchContext: null,
+    };
+
+    await expect(
+      tdbkIdentityService.assignTenantRole(tenantAdminContext, {
+        targetUid: 'usr_cross_tenant_target',
+        tenantId: 'tenant1',
+        role: 'STAFF',
+      })
+    ).rejects.toThrow(AuthorizationError);
+
+    await expect(
+      tdbkIdentityService.provisionTdbkIdentity(tenantAdminContext, {
+        uid: 'usr_cross_tenant_target',
+        tenantId: 'tenant1',
+        roles: ['STAFF'],
+      })
+    ).rejects.toThrow(AuthorizationError);
+  });
+
   it('TEST F: TDBK_MASTER_ADMIN can manage owner identities (promote, revoke, update)', async () => {
     // 1. Setup target Firebase user
     mockFirebaseStore.set('usr_candidate_1', {
@@ -295,6 +394,7 @@ describe('TDBK V2 — Production Identity & Claims Management', () => {
     });
 
     expect(revoked.roles).not.toContain('BUSINESS_OWNER');
+    expect(revoked.permissions).not.toContain('DBK_PROVISION');
     const fbUserAfter = mockFirebaseStore.get('usr_candidate_1');
     expect(fbUserAfter?.customClaims?.roles).not.toContain('BUSINESS_OWNER');
   });

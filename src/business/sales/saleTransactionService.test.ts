@@ -4,6 +4,7 @@ import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { outboxRepository } from '../../persistence/firestore/repositories/outboxRepository';
 import type { SecurityContext } from '../../kernel/types';
 import { dbkCapabilityManager } from '../../capability/dbkCapabilityManager';
+import { dbkRegistry } from '../../platform/dbkRegistry';
 import { branchRepository } from '../../persistence/firestore/repositories/branchRepository';
 
 const tenantId = 'tenant_sale_test';
@@ -121,6 +122,47 @@ async function seedSalesCapability(tenant = tenantId) {
   }), record);
 }
 
+
+async function seedActiveDbk(): Promise<SecurityContext> {
+  const masterContext: SecurityContext = {
+    ...makeContext(),
+    principal: {
+      id: 'test_master_admin',
+      isMaster: true,
+      tenantId: null,
+      branchId: null,
+      roles: ['TDBK_MASTER_ADMIN'],
+      permissions: ['*'],
+      authTime: Date.now(),
+      tokenSource: 'SERVICE_KEY',
+    },
+    tenantContext: null,
+    branchContext: null,
+  };
+  const now = new Date().toISOString();
+  await dbkRegistry.saveDbk(masterContext, {
+    dbkId: tenantId,
+    legalName: 'Test Business Limited',
+    displayName: 'Test Business',
+    sector: 'HARDWARE',
+    blueprintId: 'hardware_v1',
+    blueprintVersion: '1.0.0',
+    subscriptionTier: 'FREE',
+    status: 'PROVISIONING',
+    masterOwner: 'test_master_admin',
+    createdAt: now,
+    updatedAt: now,
+    createdBy: 'test_master_admin',
+    configurationVersion: 1,
+    workspaceVersion: 1,
+    branchTopology: [],
+    lifecycleHistory: [],
+    metadata: {},
+  });
+  await dbkRegistry.updateStatus(masterContext, tenantId, 'ACTIVE');
+  return masterContext;
+}
+
 describe('SaleTransactionService', () => {
   it('SALE_00: rejects a sale when the sales capability is not entitled or operational', async () => {
     await seedInventory(10, 100);
@@ -147,9 +189,12 @@ describe('SaleTransactionService', () => {
     ).rejects.toThrow(/not entitled|not operational/i);
   });
 
+  let lifecycleMasterContext: SecurityContext;
+
   beforeEach(async () => {
     await firestoreClient.clearAllForTesting();
     dbkCapabilityManager.clearStoreForTesting();
+    lifecycleMasterContext = await seedActiveDbk();
     await branchRepository.saveBranch(tenantId, branchId, {
       branchId,
       dbkId: tenantId,
@@ -161,6 +206,26 @@ describe('SaleTransactionService', () => {
       updatedAt: new Date().toISOString(),
     });
     await seedSalesCapability();
+  });
+
+  it('SALE_07: suspended DBK cannot execute sales or mutate stock', async () => {
+    await seedInventory(10, 100);
+    await dbkRegistry.updateStatus(lifecycleMasterContext, tenantId, 'SUSPENDED');
+
+    await expect(saleTransactionService.executeSale(makeContext(), tenantId, {
+      saleId: 'sale_suspended_001',
+      items: [{ inventoryRecordId, quantity: 2 }],
+      paymentStatus: 'PAID',
+    })).rejects.toThrow(/currently in 'SUSPENDED' state/i);
+
+    const stock: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/${inventoryRecordId}`,
+    );
+    expect(stock.attributes.quantityOnHand).toBe(10);
+    const sale = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/sales_counter/records/sale_suspended_001`,
+    );
+    expect(sale).toBeNull();
   });
 
   it('SALE_01: completes a sale, decrements stock, persists the sale and creates the outbox event', async () => {

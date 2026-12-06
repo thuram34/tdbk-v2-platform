@@ -189,4 +189,31 @@ describe('ExperienceResolver EXECUTE_SALE binding', () => {
     expect(response.error?.code).toBe('AUTHORIZATION_ERROR');
     expect(response.error?.message).toContain('execute:sales');
   });
+  it('BIND_03: unsupported generic actions fail closed without fabricated receipts or references', async () => {
+    const response = await experienceResolver.dispatchCommand(makeContext(), {
+      commandType: 'INVOKE_ACTION',
+      targetDbkId: tenantId,
+      payload: { actionName: 'GENERATE_FAKE_RECEIPT', payload: {} },
+    });
+
+    expect(response.success).toBe(false);
+    expect(response.error?.code).toBe('INTEGRATION_UNAVAILABLE');
+    expect(response.result).toBeUndefined();
+  });
+
+  it('BIND_04: M-Pesa initiation requires an explicit finance permission', async () => {
+    const response = await experienceResolver.dispatchCommand(makeContext(), {
+      commandType: 'INVOKE_ACTION',
+      targetDbkId: tenantId,
+      payload: {
+        actionName: 'MPESA_STK_PUSH',
+        payload: { phoneNumber: '254700000000', amount: 100, reference: 'TEST-001' },
+      },
+    });
+
+    expect(response.success).toBe(false);
+    expect(response.error?.code).toBe('AUTHORIZATION_ERROR');
+    expect(response.error?.message).toContain('M-Pesa initiation permission');
+  });
+
 });
