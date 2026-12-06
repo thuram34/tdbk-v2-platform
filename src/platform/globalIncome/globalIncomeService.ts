@@ -1,6 +1,5 @@
 import { SecurityContext } from '../../kernel/types';
 import { auditLogger } from '../../kernel/audit/auditLogger';
-import { BlueprintValidator } from '../../blueprint/validator';
 import { masterAuthority } from '../../kernel/master/masterAuthority';
 import { KernelError } from '../../kernel/errors/kernelErrors';
 import { globalIncomeRepository } from '../../persistence/firestore/repositories/globalIncomeRepository';
@@ -43,13 +42,13 @@ const APPLICATION_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = 
 };
 
 export class GlobalIncomeService {
-  private assertTenant(context: SecurityContext, tenantId: string, action: string): void {
+  private async assertTenant(context: SecurityContext, tenantId: string, action: string): Promise<void> {
     if (!tenantId || !context?.principal?.id) {
       throw new KernelError('AUTHENTICATION_ERROR', 'Authenticated tenant context is required.', 401, context?.requestId);
     }
-    if (!masterAuthority.isMasterAdmin(context.principal)) {
-      BlueprintValidator.assertTenantAccess(context, tenantId, action);
-    }
+    // Use the canonical durable tenant authority check. BlueprintValidator's
+    // role-only shortcut is not sufficient for portfolio ownership boundaries.
+    await masterAuthority.assertTenantAuthority(context, tenantId, action, context.requestId);
   }
 
   private assertOwnerOrAdmin(context: SecurityContext): void {
@@ -71,7 +70,7 @@ export class GlobalIncomeService {
 
   async createOpportunity(context: SecurityContext, opportunity: Opportunity): Promise<Opportunity> {
     const tenantId = opportunity.ownerId;
-    this.assertTenant(context, tenantId, 'create global income opportunity');
+    await this.assertTenant(context, tenantId, 'create global income opportunity');
     if (!opportunity.title?.trim() || !opportunity.identity?.employerOrClient?.trim() || !opportunity.identity?.roleOrProject?.trim()) {
       throw new KernelError('VALIDATION_ERROR', 'Opportunity title, employer/client and role/project are required.', 400, context.requestId);
     }
