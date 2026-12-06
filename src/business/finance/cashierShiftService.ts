@@ -14,6 +14,8 @@ interface ActiveShift {
   status: 'OPEN' | 'CLOSED';
   openingFloatKes: number;
   cashSalesKes: number;
+  cashExpensesKes: number;
+  cashExpenseTransactions: number;
   cashTransactions: number;
   cashDropsKes: number;
   openedAt: string;
@@ -97,6 +99,8 @@ export class CashierShiftService {
         status: 'OPEN',
         openingFloatKes,
         cashSalesKes: 0,
+        cashExpensesKes: 0,
+        cashExpenseTransactions: 0,
         cashTransactions: 0,
         cashDropsKes: 0,
         openedAt: now,
@@ -137,10 +141,11 @@ export class CashierShiftService {
       if (!active || active.status !== 'OPEN') {
         throw new KernelError('CONFLICT', 'There is no open till shift to close.', 409, context.requestId);
       }
-      if (cashDropKes > active.openingFloatKes + active.cashSalesKes) {
+      const cashAvailable = active.openingFloatKes + active.cashSalesKes - Number(active.cashExpensesKes || 0);
+      if (cashDropKes > cashAvailable) {
         fail('Cash drop cannot exceed the cash available in this till.', context.requestId);
       }
-      const expectedCashKes = Math.round((active.openingFloatKes + active.cashSalesKes - cashDropKes + Number.EPSILON) * 100) / 100;
+      const expectedCashKes = Math.round((active.openingFloatKes + active.cashSalesKes - Number(active.cashExpensesKes || 0) - cashDropKes + Number.EPSILON) * 100) / 100;
       const varianceKes = Math.round((declaredCashKes - expectedCashKes + Number.EPSILON) * 100) / 100;
       const closed: ActiveShift = {
         ...active,
