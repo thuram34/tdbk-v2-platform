@@ -146,7 +146,7 @@ export class CashierShiftService {
         if (!closedRecord) throw new KernelError('NOT_FOUND', 'The closed till shift record could not be found.', 404, context.requestId);
         const attrs = closedRecord.attributes || {};
         const sameClose = Number(attrs.declaredCashKes) === declaredCashKes
-          && Number(attrs.cashDropKes) === cashDropKes
+          && Number(attrs.cashDropsKes) === cashDropKes
           && String(attrs.closeNote || '') === note;
         if (!sameClose) {
           throw new KernelError('CONFLICT', 'This till shift has already been closed with different reconciliation details.', 409, context.requestId);
