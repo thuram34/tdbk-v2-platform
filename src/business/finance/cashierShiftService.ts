@@ -37,6 +37,9 @@ export class CashierShiftService {
   private context(context: SecurityContext, dbkId: string) {
     const tenantId = context.tenantContext?.tenantId ?? context.principal.tenantId;
     const branchId = context.branchContext?.branchId;
+    if (context.tenantContext?.blueprintId !== 'retail_v1') {
+      throw new KernelError('AUTHORIZATION_ERROR', 'Till shifts are available only to retail businesses.', 403, context.requestId);
+    }
     if (!tenantId || tenantId !== dbkId) {
       throw new KernelError('AUTHORIZATION_ERROR', 'The active business does not match this till.', 403, context.requestId);
     }
