@@ -79,7 +79,7 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 ## Delivery sequence
 
 1. Baseline and runtime unblock: reconcile current PR/CI, Firebase Auth deployment configuration, real retail DBK provisioning and branch assignment. Do not use demo tenant IDs for a customer.
-2. Harden physical store: verify POS, stock ledger, receiving, roles, receipt and cash reconciliation; fix gaps found by tests.
+2. Harden physical store: verify POS, stock ledger, receiving, roles, receipt and the cashier shift / cash reconciliation workflow; fix gaps found by tests.
 3. Shared order/inventory engine: define order lifecycle, stock reservation/expiry, idempotency and concurrency tests against POS.
 4. Customer storefront: mobile-first catalogue, cart, checkout, customer order history/status.
 5. Store fulfilment: staff queue, pick/pack, substitutions with customer consent, dispatch and delivery confirmation.
@@ -105,7 +105,7 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 
 ## Current baseline and blockers
 
-The existing supermarket PR already contains the dedicated staff entry, retail DBK reuse, branch-aware POS/inventory/supplier/sales views, stock movement ledger, server-side sale stock deductions and payment-pending safeguards. The current PR description explicitly excludes live Daraja, eTIMS, offline sync, full procurement, cashier shift reconciliation, refunds and production hardware acceptance.
+The existing supermarket PR already contains the dedicated staff entry, retail DBK reuse, branch-aware POS/inventory/supplier/sales views, stock movement ledger, server-side sale stock deductions and payment-pending safeguards. The current implementation now includes branch-scoped cashier shift opening/closing, atomic cash-sale accumulation and drawer variance reconciliation. Live Daraja, eTIMS, offline sync, full procurement, refunds and physical hardware acceptance remain separate work items.
 
 The deployed TDBK login previously reported Firebase Authentication was not configured. The exact Vercel environment variable and deployment scope were not verified. This runtime blocker must be diagnosed before preview acceptance. No production deployment or merge is authorized by this plan.
 
