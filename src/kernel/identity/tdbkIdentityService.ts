@@ -705,7 +705,7 @@ export class TdbkIdentityService {
       if (!isMaster && !isBusinessOwner && !principal.permissions?.includes('STAFF_MANAGE')) {
         throw new AuthorizationError('Security Violation: STAFF_MANAGE permission is required to revoke tenant roles', requestId);
       }
-      if (!isMaster && (existing.roles.some((role) => PROTECTED_TENANT_ROLES.has(role)) || (request.role && PROTECTED_TENANT_ROLES.has(request.role)))) {
+      if (!isMaster && !isBusinessOwner && (existing.roles.some((role) => PROTECTED_TENANT_ROLES.has(role)) || (request.role && PROTECTED_TENANT_ROLES.has(request.role)))) {
         throw new AuthorizationError('Security Violation: Only the portfolio Business Owner or TDBK MASTER ADMIN may revoke privileged tenant roles', requestId);
       }
     } else if (!masterAuthority.isMasterAdmin(principal)) {
