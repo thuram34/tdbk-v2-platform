@@ -305,11 +305,11 @@ describe('TDBK V2 — Transactional Outbox & Event Delivery Reliability Hardenin
     expect(res1.succeeded).toBe(1);
     expect(executionCount).toBe(1);
 
-    const record = await outboxRepository.getOutbox(tenantId, eventId);
-    if (record) {
-      record.status = 'PENDING';
-      await outboxRepository.saveOutbox(tenantId, eventId, record);
-    }
+    await outboxRepository.updateStatus(tenantId, eventId, 'PENDING', {
+      availableAt: new Date().toISOString(),
+      leaseOwner: null,
+      leaseUntil: null,
+    });
 
     const res2 = await outboxEngine.processTenantOutbox(tenantId, 'worker_1', 30000, deliverHandler);
     expect(res2.succeeded).toBe(1);
