@@ -7,6 +7,7 @@ import { EntityListView } from './EntityListView';
 import { RetailOrdersView } from './RetailOrdersView';
 import { OperationalFlowView } from './OperationalFlowView';
 import { TillReconciliationView } from './TillReconciliationView';
+import { RetailExpensesView } from './RetailExpensesView';
 import { DiscoveryMarketplaceView } from './DiscoveryMarketplaceView';
 import { SettingsView } from './SettingsView';
 import { DocumentAiShellPanel } from '../document_ai/DocumentAiShellPanel';
@@ -250,7 +251,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     ? (experience?.navigation || []).filter((item) =>
         item.id === 'nav_overview' ||
         item.id === 'nav_settings' ||
-        ['barcode_pos', 'stock_control', 'stock_movements', 'supplier_registry', 'retail_orders', 'till_reconciliation'].includes(item.capabilityId || ''),
+        ['barcode_pos', 'stock_control', 'stock_movements', 'supplier_registry', 'retail_orders', 'till_reconciliation', 'retail_expenses'].includes(item.capabilityId || ''),
       )
     : (experience?.navigation || []);
   const categoryOrder = Object.keys(categoryLabels);
@@ -602,6 +603,8 @@ export const DbkShell: React.FC<DbkShellProps> = ({
                 />
               ) : activeViewId === 'till_reconciliation' ? (
                 <TillReconciliationView experience={experience} />
+              ) : activeViewId === 'retail_expenses' ? (
+                <RetailExpensesView experience={experience} />
               ) : currentNav?.viewType === 'OPERATIONAL_FLOW' ? (
                 <OperationalFlowView
                   experience={experience}
