@@ -32,7 +32,8 @@ steps:
       - |-
         set -euo pipefail
         test -n "$$VITE_FIREBASE_API_KEY"
-        test -n "$$VITE_FIREBASE_PROJECT_ID"
+        test -n "$VITE_FIREBASE_PROJECT_ID"
+        test "$VITE_FIREBASE_PROJECT_ID" = "${PROJECT_ID}"
         IMAGE="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
         docker build -t "$$IMAGE" \
           --build-arg VITE_FIREBASE_API_KEY="$$VITE_FIREBASE_API_KEY" \
