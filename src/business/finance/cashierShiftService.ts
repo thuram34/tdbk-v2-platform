@@ -138,7 +138,30 @@ export class CashierShiftService {
 
     return firestoreClient.runTransaction(async (transaction) => {
       const active = await transaction.get<ActiveShift>(activePath);
-      if (!active || active.status !== 'OPEN') {
+      if (!active) {
+        throw new KernelError('CONFLICT', 'There is no open till shift to close.', 409, context.requestId);
+      }
+      if (active.status === 'CLOSED') {
+        const closedRecord = await transaction.get<ExperienceEntityRecord>(this.shiftPath(tenantId, active.shiftId));
+        if (!closedRecord) throw new KernelError('NOT_FOUND', 'The closed till shift record could not be found.', 404, context.requestId);
+        const attrs = closedRecord.attributes || {};
+        const sameClose = Number(attrs.declaredCashKes) === declaredCashKes
+          && Number(attrs.cashDropKes) === cashDropKes
+          && String(attrs.closeNote || '') === note;
+        if (!sameClose) {
+          throw new KernelError('CONFLICT', 'This till shift has already been closed with different reconciliation details.', 409, context.requestId);
+        }
+        return {
+          ...active,
+          cashDropKes,
+          declaredCashKes,
+          expectedCashKes: Number(attrs.expectedCashKes || 0),
+          varianceKes: Number(attrs.varianceKes || 0),
+          closeNote: note || null,
+          idempotent: true,
+        };
+      }
+      if (active.status !== 'OPEN') {
         throw new KernelError('CONFLICT', 'There is no open till shift to close.', 409, context.requestId);
       }
       const cashAvailable = active.openingFloatKes + active.cashSalesKes - Number(active.cashExpensesKes || 0);
@@ -173,7 +196,7 @@ export class CashierShiftService {
       };
       await transaction.set(activePath, closed);
       await transaction.set(recordPath, updatedRecord);
-      return { ...closed, cashDropKes, declaredCashKes, expectedCashKes, varianceKes, closeNote: note || null };
+      return { ...closed, cashDropKes, declaredCashKes, expectedCashKes, varianceKes, closeNote: note || null, idempotent: false };
     });
   }
 }
