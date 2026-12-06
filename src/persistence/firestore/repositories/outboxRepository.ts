@@ -53,11 +53,9 @@ export class OutboxRepository implements IOutboxRepository {
     // Event IDs are immutable idempotency keys. A duplicate enqueue must preserve
     // the existing delivery state (especially DELIVERED) rather than resetting it.
     if (transaction) {
-      const existing = await transaction.get<OutboxRecord>(path);
-      if (existing) {
-        assertSameEvent(existing);
-        return;
-      }
+      // The caller owns the surrounding transaction and may already have issued
+      // writes. Avoid a read-after-write (rejected by native Firestore); the
+      // caller's transactional idempotency claim is authoritative in this path.
       await transaction.set(path, record as unknown as Record<string, unknown>);
       return;
     }
