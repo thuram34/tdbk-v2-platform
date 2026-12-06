@@ -125,14 +125,43 @@ export class DocumentIngestionService {
 
     // 5. Duplicate Detection (within Tenant Scope)
     const existing = await documentStore.findPersistentByChecksum(ctx, req.tenantId, checksum);
-    if (existing) {
+    if (existing && existing.branchId === req.branchId) {
       auditLogger.logAuditEvent(ctx, {
         action: 'DOCUMENT_DUPLICATE_DETECTED',
         targetResource: `document:${existing.documentId}`,
         outcome: 'ALLOWED',
         details: { checksum, originalDocumentId: existing.documentId, fileName: req.fileName }
       });
-      // Return existing document if already present
+
+      // A PROCESSING record means metadata was saved but content or the final
+      // lifecycle commit may have failed. Retry the same checksum by completing
+      // the raw upload and then advancing the record to ACCEPTED.
+      if (existing.status === 'PROCESSING') {
+        await documentStore.persistRawContent(ctx, existing, rawContent);
+        const completed: DocumentMetadata = {
+          ...existing,
+          status: 'ACCEPTED',
+          contentSnippet: req.textContent ? req.textContent.substring(0, 500) : existing.contentSnippet,
+        };
+        await documentStore.persistDocument(ctx, completed);
+        const retryEvent = {
+          eventId: `evt_doc_${completed.documentId}_ingested`,
+          eventType: 'document.ingested.v1' as const,
+          eventVersion: 'v1',
+          source: 'document_ingestion_service',
+          tenantId: req.tenantId,
+          branchId: req.branchId,
+          principalId: ctx.principal.id,
+          correlationId: ctx.correlationId || `corr_${Date.now()}`,
+          causationId: req.causationId || null,
+          occurredAt: new Date().toISOString(),
+          payload: { documentId: completed.documentId, fileName: completed.fileName, documentType: completed.documentType, checksum },
+          metadata: {},
+        };
+        await outboxEngine.enqueueEvent(req.tenantId, retryEvent, undefined, ctx.principal.id);
+        return completed;
+      }
+
       return existing;
     }
 
@@ -160,7 +189,7 @@ export class DocumentIngestionService {
       fileName: req.fileName,
       fileSize,
       checksum,
-      status: 'ACCEPTED',
+      status: 'PROCESSING',
       source: req.source || 'MANUAL_UPLOAD',
       storagePath,
       processingVersion: '1.0.0',
@@ -171,9 +200,12 @@ export class DocumentIngestionService {
       contentSnippet: req.textContent ? req.textContent.substring(0, 500) : undefined,
     };
 
-    // 7. Store document
+    // 7. Stage metadata before external storage. PROCESSING is deliberately
+    // non-final so a failed upload can be resumed on the next identical request.
     await documentStore.persistDocument(ctx, metadata);
     await documentStore.persistRawContent(ctx, metadata, rawContent);
+    metadata.status = 'ACCEPTED';
+    await documentStore.persistDocument(ctx, metadata);
 
     // 8. Audit event
     auditLogger.logAuditEvent(ctx, {
