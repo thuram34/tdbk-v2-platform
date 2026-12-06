@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronDown, LoaderCircle, MapPin, Minus, Plus, Search, ShoppingBag, Store, Truck, X } from 'lucide-react';
+import { CheckCircle2, LoaderCircle, MapPin, Minus, Plus, Search, ShoppingBag, Store, Truck, X } from 'lucide-react';
 
 type StoreProduct = {
   id: string;
