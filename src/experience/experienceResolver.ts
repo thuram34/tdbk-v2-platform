@@ -534,41 +534,6 @@ export class ExperienceResolver {
           serverTimestamp: timestamp,
         };
       } else {
-          const actionId = `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-          actionResult = {
-            actionId,
-            actionName,
-            status: 'SUCCESS',
-            providerReference: `REF_${actionId.toUpperCase()}`,
-            receipt: `RCP_${actionId.toUpperCase()}`,
-            transactionId: actionId,
-            message: `Action '${actionName}' executed successfully on ${req.targetDbkId}`,
-            executedAt: timestamp,
-          };
-        }
-
-        await auditLogger.persistEvent(auditLogger.logAuditEvent(context, {
-          action: 'ACTION_INVOKED',
-          targetResource: `dbk:${req.targetDbkId}`,
-          outcome: 'ALLOWED',
-          details: {
-            actionName,
-            tenantId: req.targetDbkId,
-            result: actionResult,
-          },
-        }));
-
-        updatedExperience = await this.resolveExperience(context, req.targetDbkId);
-
-        return {
-          success: true,
-          commandType: req.commandType,
-          targetDbkId: req.targetDbkId,
-          result: actionResult,
-          updatedResolvedExperience: updatedExperience,
-          serverTimestamp: timestamp,
-        };
-      } else {
         throw new KernelError('VALIDATION_ERROR', `Unknown commandType: '${req.commandType}'`, 400, context.requestId);
       }
 
