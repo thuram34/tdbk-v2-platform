@@ -84,12 +84,12 @@ export class GlobalIncomeService {
   }
 
   async listOpportunities(context: SecurityContext, tenantId: string): Promise<Opportunity[]> {
-    this.assertTenant(context, tenantId, 'list global income opportunities');
+    await this.assertTenant(context, tenantId, 'list global income opportunities');
     return globalIncomeRepository.listOpportunities(tenantId);
   }
 
   async verifyOpportunity(context: SecurityContext, tenantId: string, id: string, evidence: OpportunityEvidence): Promise<Opportunity> {
-    this.assertTenant(context, tenantId, 'verify global income opportunity');
+    await this.assertTenant(context, tenantId, 'verify global income opportunity');
     this.assertOwnerOrAdmin(context);
     if (!evidence?.evidenceType?.trim() || !evidence.sourceUrl || !evidence.summary?.trim() || !Number.isFinite(evidence.confidence) || evidence.confidence < 0 || evidence.confidence > 1) {
       throw new KernelError('VALIDATION_ERROR', 'Evidence URL, summary and confidence from 0 to 1 are required.', 400, context.requestId);
@@ -109,7 +109,7 @@ export class GlobalIncomeService {
   }
 
   async scoreOpportunityRecord(context: SecurityContext, tenantId: string, id: string, dimensions: OpportunityScoreDimensions, hardExclusionReasons: string[] = []): Promise<Opportunity> {
-    this.assertTenant(context, tenantId, 'score global income opportunity');
+    await this.assertTenant(context, tenantId, 'score global income opportunity');
     const current = await globalIncomeRepository.getOpportunity(tenantId, id);
     if (!current) throw new KernelError('NOT_FOUND', 'Opportunity not found.', 404, context.requestId);
     if (current.verificationStatus !== 'VERIFIED') throw new KernelError('VALIDATION_ERROR', 'Verify the source before scoring.', 409, context.requestId);
@@ -127,7 +127,7 @@ export class GlobalIncomeService {
   }
 
   async transitionOpportunity(context: SecurityContext, tenantId: string, id: string, next: OpportunityStage): Promise<Opportunity> {
-    this.assertTenant(context, tenantId, 'transition global income opportunity');
+    await this.assertTenant(context, tenantId, 'transition global income opportunity');
     const current = await globalIncomeRepository.getOpportunity(tenantId, id);
     if (next === 'VERIFIED' && (current?.verificationStatus !== 'VERIFIED' || !current.evidence?.length)) {
       throw new KernelError('VALIDATION_ERROR', 'Verification requires VERIFIED status and source evidence.', 409, context.requestId);
@@ -156,7 +156,7 @@ export class GlobalIncomeService {
   async createApproval(context: SecurityContext, input: Omit<ApprovalRequest, 'ownerId' | 'status' | 'requestedAt' | 'decidedAt' | 'decisionNote'>): Promise<ApprovalRequest> {
     const tenantId = context.principal.tenantId;
     if (!tenantId) throw new KernelError('AUTHENTICATION_ERROR', 'Tenant context is required.', 401, context.requestId);
-    this.assertTenant(context, tenantId, 'request global income approval');
+    await this.assertTenant(context, tenantId, 'request global income approval');
     this.assertOwnerOrAdmin(context);
     const allowedActions = ['SUBMIT_PAID_APPLICATION', 'CONFIRM_UPWORK_PROPOSAL', 'SEND_DIRECT_OUTREACH', 'PUBLISH_GIG', 'CHANGE_PROFILE', 'WRITE_CRM', 'ACCEPT_OFFER', 'ACCEPT_CONTRACT', 'SIGN_LEGAL_DOCUMENT', 'DISCLOSE_SENSITIVE_INFORMATION', 'PURCHASE_CREDITS', 'BOOST_PROFILE'];
     if (!allowedActions.includes(input.action)) throw new KernelError('VALIDATION_ERROR', 'Unsupported approval action.', 400, context.requestId);
@@ -173,12 +173,12 @@ export class GlobalIncomeService {
   }
 
   async listApprovals(context: SecurityContext, tenantId: string): Promise<ApprovalRequest[]> {
-    this.assertTenant(context, tenantId, 'list global income approvals');
+    await this.assertTenant(context, tenantId, 'list global income approvals');
     return globalIncomeRepository.listApprovals(tenantId);
   }
 
   async decideApproval(context: SecurityContext, tenantId: string, id: string, decision: 'APPROVED' | 'REJECTED', note: string | null): Promise<ApprovalRequest> {
-    this.assertTenant(context, tenantId, 'decide global income approval');
+    await this.assertTenant(context, tenantId, 'decide global income approval');
     this.assertOwnerOrAdmin(context);
     const result = await globalIncomeRepository.decideApproval(tenantId, id, decision, note);
     this.audit(context, 'GLOBAL_INCOME_APPROVAL_DECIDED', `approval:${id}`, { decision, action: result.action });
@@ -188,7 +188,7 @@ export class GlobalIncomeService {
   async createApplication(context: SecurityContext, input: Omit<ApplicationRecord, 'tenantId' | 'createdAt' | 'updatedAt'>): Promise<ApplicationRecord> {
     const tenantId = context.principal.tenantId;
     if (!tenantId) throw new KernelError('AUTHENTICATION_ERROR', 'Tenant context is required.', 401, context.requestId);
-    this.assertTenant(context, tenantId, 'create application ledger record');
+    await this.assertTenant(context, tenantId, 'create application ledger record');
     const opportunity = await globalIncomeRepository.getOpportunity(tenantId, input.opportunityId);
     if (!opportunity) throw new KernelError('NOT_FOUND', 'Linked opportunity not found.', 404, context.requestId);
     if (input.channel !== opportunity.channel || input.kind !== opportunity.kind) {
@@ -206,12 +206,12 @@ export class GlobalIncomeService {
   }
 
   async listApplications(context: SecurityContext, tenantId: string): Promise<ApplicationRecord[]> {
-    this.assertTenant(context, tenantId, 'list application ledger');
+    await this.assertTenant(context, tenantId, 'list application ledger');
     return globalIncomeRepository.listApplications(tenantId);
   }
 
   async transitionApplication(context: SecurityContext, tenantId: string, id: string, next: ApplicationStatus, evidenceUrls?: string[]): Promise<ApplicationRecord> {
-    this.assertTenant(context, tenantId, 'transition application ledger');
+    await this.assertTenant(context, tenantId, 'transition application ledger');
     const current = await globalIncomeRepository.getApplication(tenantId, id);
     if (!current) throw new KernelError('NOT_FOUND', 'Application record not found.', 404, context.requestId);
     if (next === 'SUBMITTED') {
