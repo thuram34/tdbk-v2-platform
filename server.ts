@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { healthMonitoring } from './src/kernel/observability/health';
 import { securityContextFactory } from './src/kernel/context/contextFactory';
@@ -58,6 +59,10 @@ import { tdbkAgentRuntime } from './src/platform/agent/agentRuntime';
 import { agentExecutionRepository } from './src/persistence/firestore/repositories/agentExecutionRepository';
 import { flowOrchestrator } from './src/platform/flow/flowOrchestrator';
 import { globalIncomeRouter } from './src/platform/globalIncome/globalIncomeRouter';
+import { branchRepository } from './src/persistence/firestore/repositories/branchRepository';
+import { dbkRegistryRepository } from './src/persistence/firestore/repositories/dbkRegistryRepository';
+import { firestoreClient } from './src/persistence/firestore/firestoreClient';
+import type { SecurityContext } from './src/kernel/types';
 
 async function startServer() {
   // Explicit bootstrap boundary: Seed demo DBKs only in development, preview, or explicit flag
