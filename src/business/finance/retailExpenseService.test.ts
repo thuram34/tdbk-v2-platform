@@ -43,6 +43,7 @@ describe('RetailExpenseService', () => {
     const context = makeContext();
     const shift = await cashierShiftService.openShift(context, tenantId, 1000);
     const expense = await retailExpenseService.create(context, tenantId, {
+      expenseId: 'expense_cash_00000001',
       amountKes: 250,
       category: 'UTILITIES',
       paymentMethod: 'CASH',
@@ -72,6 +73,7 @@ describe('RetailExpenseService', () => {
   it('lists only expenses for the active branch', async () => {
     const context = makeContext();
     await retailExpenseService.create(context, tenantId, {
+      expenseId: 'expense_mpesa_00000001',
       amountKes: 120,
       category: 'CLEANING',
       paymentMethod: 'MPESA',
@@ -85,16 +87,37 @@ describe('RetailExpenseService', () => {
   it('rejects invalid expense amounts and descriptions', async () => {
     const context = makeContext();
     await expect(retailExpenseService.create(context, tenantId, {
-      amountKes: 0, category: 'OTHER', paymentMethod: 'MPESA', description: 'Invalid',
+      expenseId: 'expense_invalid_0001', amountKes: 0, category: 'OTHER', paymentMethod: 'MPESA', description: 'Invalid',
     })).rejects.toThrow(/greater than KES 0/i);
     await expect(retailExpenseService.create(context, tenantId, {
-      amountKes: 100, category: 'OTHER', paymentMethod: 'MPESA', description: 'x',
+      expenseId: 'expense_invalid_0002', amountKes: 100, category: 'OTHER', paymentMethod: 'MPESA', description: 'x',
     })).rejects.toThrow(/3-240 characters/i);
+  });
+
+  it('does not double-count an identical expense retry and rejects key reuse with changed details', async () => {
+    const context = makeContext();
+    await cashierShiftService.openShift(context, tenantId, 500);
+    const input = {
+      expenseId: 'expense_retry_0000001',
+      amountKes: 75,
+      category: 'SUPPLIES',
+      paymentMethod: 'CASH',
+      description: 'Packing tape',
+    };
+    const first = await retailExpenseService.create(context, tenantId, input);
+    const retry = await retailExpenseService.create(context, tenantId, input);
+    expect(first.idempotent).toBe(false);
+    expect(retry.idempotent).toBe(true);
+    const active = await cashierShiftService.getActiveShift(context, tenantId);
+    expect(active?.cashExpensesKes).toBe(75);
+    await expect(retailExpenseService.create(context, tenantId, {
+      ...input, amountKes: 100,
+    })).rejects.toThrow(/different details/i);
   });
 
   it('requires an open till before recording cash expenses', async () => {
     await expect(retailExpenseService.create(makeContext(), tenantId, {
-      amountKes: 100, category: 'OTHER', paymentMethod: 'CASH', description: 'Small cash purchase',
+      expenseId: 'expense_no_shift_0001', amountKes: 100, category: 'OTHER', paymentMethod: 'CASH', description: 'Small cash purchase',
     })).rejects.toThrow(/open a cashier till shift/i);
   });
 });
