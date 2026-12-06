@@ -1336,6 +1336,66 @@ async function startServer() {
       res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to read entity records' } });
     }
   });
+  // -------------------------------------------------------------
+  // RETAIL CASHIER SHIFTS — branch-scoped till opening and close-out
+  // -------------------------------------------------------------
+  app.get('/api/experience/till/:dbkId/active', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.query.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { cashierShiftService } = await import('./src/business/finance/cashierShiftService');
+      const activeShift = await cashierShiftService.getActiveShift(context, dbkId);
+      return res.json({ status: 'SUCCESS', activeShift });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load the active till shift.' } });
+    }
+  });
+
+  app.post('/api/experience/till/:dbkId/open', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { cashierShiftService } = await import('./src/business/finance/cashierShiftService');
+      const shift = await cashierShiftService.openShift(context, dbkId, req.body?.openingFloatKes);
+      return res.status(201).json({ status: 'SUCCESS', shift });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to open the till shift.' } });
+    }
+  });
+
+  app.post('/api/experience/till/:dbkId/close', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { cashierShiftService } = await import('./src/business/finance/cashierShiftService');
+      const result = await cashierShiftService.closeShift(context, dbkId, req.body || {});
+      return res.json({ status: 'SUCCESS', reconciliation: result });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to close the till shift.' } });
+    }
+  });
+
   app.get('/api/experience/pos/catalog/:dbkId', async (req: Request, res: Response) => {
     try {
       const { dbkId } = req.params;
