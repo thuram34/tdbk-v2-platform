@@ -321,8 +321,18 @@ export class SaleTransactionService {
         });
       }
 
+      let activeCashShift: Record<string, unknown> | null = null;
+      const activeCashShiftPath = `/tenants/${tenantId}/cashier_shift_sessions/${branchId}_${context.principal.id}`;
+      if (paymentMethod === 'CASH' && paymentStatus === 'PAID') {
+        const shift = await transaction.get<Record<string, unknown>>(activeCashShiftPath);
+        if (!shift || shift.status !== 'OPEN') {
+          fail('Open a cashier till shift before accepting a cash payment.', context.requestId);
+        }
+        activeCashShift = shift;
+      }
+
       // Phase two: all reads are complete; now write stock, immutable movements,
-      // the sale and the outbox event atomically.
+      // the sale, cashier shift totals and the outbox event atomically.
       for (const prepared of preparedItems) {
         const {
           inventoryRecordId,
@@ -399,6 +409,15 @@ export class SaleTransactionService {
         stockMovementIds.push(movementId);
       }
 
+      if (activeCashShift) {
+        await transaction.set(activeCashShiftPath, {
+          ...activeCashShift,
+          cashSalesKes: Math.round((Number(activeCashShift.cashSalesKes || 0) + totalAmountKes + Number.EPSILON) * 100) / 100,
+          cashTransactions: Number(activeCashShift.cashTransactions || 0) + 1,
+          updatedAt: now,
+        });
+      }
+
       const saleRecord: ExperienceEntityRecord = {
         id: input.saleId,
         entityType: 'sale',
@@ -416,6 +435,7 @@ export class SaleTransactionService {
           paymentStatus,
           paymentMethod,
           paymentReference: paymentReference ?? null,
+          cashierId: context.principal.id,
           stockMovementIds,
           customerName: input.customerName ?? null,
           notes: input.notes ?? null,
@@ -459,6 +479,7 @@ export class SaleTransactionService {
             paymentStatus,
             paymentMethod,
             paymentReference: paymentReference ?? null,
+            cashierId: context.principal.id,
             stockMovementIds,
             completedAt: now,
           },
