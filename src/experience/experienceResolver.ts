@@ -15,7 +15,6 @@ import { saleTransactionService } from '../business/sales/saleTransactionService
 import { connectionHub } from '../orchestration/bridge/connectionHub';
 import { supplierInvoiceService } from '../business/procurement/supplierInvoiceService';
 import { stockMovementService } from '../business/inventory/stockMovementService';
-import { cashierShiftService } from '../business/sales/cashierShiftService';
 import { capabilityViewRegistry } from './registry/viewRegistry';
 import { experienceCustomizationService } from './customization/service';
 import { rbacEngine } from '../kernel/authorization/rbacEngine';
@@ -473,24 +472,6 @@ export class ExperienceResolver {
         );
         await workspaceManager.incrementWorkspaceVersion(context, req.targetDbkId);
         updatedExperience = await this.resolveExperience(context, req.targetDbkId);
-      } else if (req.commandType === 'OPEN_CASHIER_SHIFT') {
-        const shiftResult = await cashierShiftService.openShift(context, req.targetDbkId, req.payload as any);
-        await auditLogger.persistEvent(auditLogger.logAuditEvent(context, {
-          action: 'CASHIER_SHIFT_OPENED',
-          targetResource: `dbk:${req.targetDbkId}`,
-          outcome: 'ALLOWED',
-          details: { ...shiftResult },
-        }));
-        return { success: true, commandType: req.commandType, targetDbkId: req.targetDbkId, result: { ...shiftResult }, serverTimestamp: timestamp };
-      } else if (req.commandType === 'CLOSE_CASHIER_SHIFT') {
-        const shiftResult = await cashierShiftService.closeShift(context, req.targetDbkId, req.payload as any);
-        await auditLogger.persistEvent(auditLogger.logAuditEvent(context, {
-          action: 'CASHIER_SHIFT_CLOSED',
-          targetResource: `dbk:${req.targetDbkId}`,
-          outcome: 'ALLOWED',
-          details: { ...shiftResult },
-        }));
-        return { success: true, commandType: req.commandType, targetDbkId: req.targetDbkId, result: { ...shiftResult }, serverTimestamp: timestamp };
       } else if (req.commandType === 'EXECUTE_SALE') {
         const saleResult = await saleTransactionService.executeSale(
           context,
