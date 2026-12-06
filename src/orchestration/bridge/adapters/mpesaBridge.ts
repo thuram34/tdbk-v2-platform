@@ -287,6 +287,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
     const now = new Date().toISOString();
     let providerCheckoutRequestId: string | null = null;
     let providerRequestStarted = false;
+    let transactionIdForReconciliation = initiationId;
 
     try {
       await financialLedgerRepository.savePendingTransaction({
@@ -365,6 +366,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
       };
 
       await financialLedgerRepository.bindPendingTransaction(tenantId, initiationId, boundTransaction);
+      transactionIdForReconciliation = boundTransaction.transactionId;
 
       const occurredAt = new Date().toISOString();
       auditLogger.logEvent('BRIDGE_EXECUTION', context.principal.id, 'BRIDGE_RESPONSE_RECEIVED', `bridge:${this.bridgeId}`, 'ALLOWED', {
@@ -413,7 +415,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
       // unresolved and prohibit replay. Only failures before provider contact are safe
       // to release for retry.
       if (providerCheckoutRequestId || providerRequestStarted) {
-        await reconciliationService.markRequired(tenantId, initiationId, 'PENDING', {
+        await reconciliationService.markRequired(tenantId, transactionIdForReconciliation, 'PENDING', {
           providerReference: providerCheckoutRequestId || initiationReference,
           description: payload.transactionDesc + ' [Provider outcome uncertain: ' + reason + ']',
         }).catch(() => undefined);
