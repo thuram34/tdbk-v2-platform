@@ -43,6 +43,18 @@ steps:
           --build-arg VITE_FIREBASE_APP_ID="$$VITE_FIREBASE_APP_ID" \
           .
 
+  # Push the image before Cloud Run deployment. Cloud Build's top-level
+  # images: declaration is published only after all steps, which is too late
+  # for a deploy step that consumes this image in the same build.
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |-
+        set -euo pipefail
+        IMAGE="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
+        docker push "$IMAGE"
+
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: 'bash'
     args:
@@ -62,5 +74,3 @@ options:
   dynamicSubstitutions: true
   logging: CLOUD_LOGGING_ONLY
 
-images:
-  - 'africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2'
