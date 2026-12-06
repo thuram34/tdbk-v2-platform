@@ -5,7 +5,7 @@ import {
   HardDrive, LockKeyhole, MonitorCheck, RefreshCw, Rocket,
   ShieldCheck, Terminal, Workflow,
 } from 'lucide-react';
-import { getLabStatus, getLabMissions, type LabStatusResponse, type LabMissionSummary } from '../../client/labApi';
+import { getLabStatus, getLabMissions, createLabMission, type LabStatusResponse, type LabMissionSummary } from '../../client/labApi';
 
 type LabSection = 'overview' | 'projects' | 'build' | 'browser' | 'security' | 'operations' | 'agents';
 
@@ -51,7 +51,7 @@ function Metric({ label, value, detail, icon: Icon }: { label: string; value: st
 
 export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; onExit: () => void; onSignOut: () => Promise<void> }) {
   const [section, setSection] = useState<LabSection>('overview');
-  const [status, setStatus] = useState<LabStatusResponse | null>(null);\n  const [missions, setMissions] = useState<LabMissionSummary[]>([]);
+  const [status, setStatus] = useState<LabStatusResponse | null>(null);\n  const [missions, setMissions] = useState<LabMissionSummary[]>([]);\n  const [missionActionError, setMissionActionError] = useState<string | null>(null);\n  const [creatingMission, setCreatingMission] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -71,6 +71,37 @@ export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; 
   }, [idToken]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const initializeLabMission = async () => {
+    if (!idToken || creatingMission || missions.some(item => item.id === 'lab-foundation-001')) return;
+    setCreatingMission(true);
+    setMissionActionError(null);
+    try {
+      const now = new Date().toISOString();
+      const mission = await createLabMission(idToken, {
+        schemaVersion: 1,
+        id: 'lab-foundation-001',
+        title: 'Complete TDBK Engineering Lab',
+        objective: 'Deliver a durable, self-operated engineering environment that can verify, maintain and release TDBK products.',
+        status: 'active',
+        createdAt: now,
+        repository: { fullName: 'thuram34/tdbk-v2-platform', baseBranch: 'main', workingBranch: 'feat/tdbk-lab-unified-v1' },
+        tasks: [
+          { id: 'unified-foundation', title: 'Unify the LAB foundation', objective: 'Consolidate workbench, project registry, browser worker and Mission Control.', status: 'in_progress', dependsOn: [], actionClass: 'reversible_change', approvalRequired: false, acceptanceCriteria: ['Unified branch passes all required CI workflows', 'No duplicate identity or agent control plane is introduced'] },
+          { id: 'durable-jobs', title: 'Build durable job execution', objective: 'Persist job state, leases, logs and evidence and support safe retries.', status: 'pending', dependsOn: ['unified-foundation'], actionClass: 'reversible_change', approvalRequired: false, acceptanceCriteria: ['Jobs survive worker restart', 'Lease fencing prevents duplicate execution'] },
+          { id: 'build-test-worker', title: 'Add build and test workers', objective: 'Run allowlisted project verification commands in isolated workers.', status: 'pending', dependsOn: ['durable-jobs'], actionClass: 'reversible_change', approvalRequired: false, acceptanceCriteria: ['Typecheck, lint, tests and build run as recorded jobs', 'Worker cannot execute arbitrary host commands'] },
+          { id: 'cloud-inventory', title: 'Add cloud infrastructure inspection', objective: 'Read Cloud Build, Cloud Run, Artifact Registry, Firebase and Firestore metadata without exposing secrets.', status: 'pending', dependsOn: ['durable-jobs'], actionClass: 'read_only', approvalRequired: false, acceptanceCriteria: ['Inventory is retrieved using authorised identity', 'Secret values never enter logs or UI'] },
+          { id: 'release-control', title: 'Complete release controls', objective: 'Verify deployment, health, rollback readiness and approval records.', status: 'pending', dependsOn: ['build-test-worker', 'cloud-inventory'], actionClass: 'consequential', approvalRequired: true, acceptanceCriteria: ['Production release requires explicit approval', 'Post-deployment health and rollback evidence are recorded'] }
+        ],
+        evidence: []
+      });
+      setMissions(current => current.some(item => item.id === mission.id) ? current : [mission, ...current]);
+    } catch (err) {
+      setMissionActionError(err instanceof Error ? err.message : 'Could not initialize the LAB mission.');
+    } finally {
+      setCreatingMission(false);
+    }
+  };
 
   const worker = status?.browserWorker.status || 'NOT_CONFIGURED';
   const health = status?.platform.health;
@@ -144,7 +175,7 @@ export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; 
               <Metric label="Runtime" value={status?.platform.nodeVersion || '—'} detail={status?.platform.environment || 'Environment unknown'} icon={Code2} />
               <Metric label="Platform health" value={healthLabel} detail="Server health snapshot" icon={Activity} />
             </div>
-            <section className="mt-8 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.035] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold text-white">Mission Control</h2><p className="mt-1 text-xs text-slate-500">Durable engineering objectives, task progress and verified evidence</p></div><span className="text-xs text-slate-400">{missions.length} recorded mission(s)</span></div>{missions.length === 0 ? <p className="mt-4 text-xs leading-5 text-slate-500">No missions have been recorded yet. Mission records are stored in Firestore and are visible only to TDBK MASTER.</p> : <div className="mt-4 space-y-3">{missions.map(mission => { const passed = mission.tasks.filter(task => task.status === 'passed').length; const total = mission.tasks.length; return <div key={mission.id} className="rounded-xl border border-white/10 bg-black/15 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-white">{mission.title}</p><p className="mt-1 text-[10px] text-slate-500">{mission.id} · revision {mission.revision}</p></div><StatePill state={mission.status.toUpperCase()} /></div><p className="mt-2 text-xs leading-5 text-slate-400">{mission.objective}</p><div className="mt-3 flex items-center justify-between text-[10px] text-slate-500"><span>{passed}/{total} tasks passed</span><span>{mission.evidence.filter(item => item.verified).length} verified evidence item(s)</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-cyan-300" style={{ width: total ? (passed / total * 100) + '%' : '0%' }} /></div></div>; })}</div>}</section>
+            <section className="mt-8 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.035] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold text-white">Mission Control</h2><p className="mt-1 text-xs text-slate-500">Durable engineering objectives, task progress and verified evidence</p></div><span className="text-xs text-slate-400">{missions.length} recorded mission(s)</span></div>{missions.length === 0 ? <div className="mt-4"><p className="text-xs leading-5 text-slate-500">No missions have been recorded yet. Initialize the first engineering mission to track the remaining LAB work in Firestore.</p><button type="button" disabled={creatingMission} onClick={() => void initializeLabMission()} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-4 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-50">{creatingMission ? 'Initializing…' : 'Initialize LAB completion mission'}</button>{missionActionError && <p className="mt-2 text-xs text-rose-300">{missionActionError}</p>}</div> : <div className="mt-4 space-y-3">{missions.map(mission => { const passed = mission.tasks.filter(task => task.status === 'passed').length; const total = mission.tasks.length; return <div key={mission.id} className="rounded-xl border border-white/10 bg-black/15 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-white">{mission.title}</p><p className="mt-1 text-[10px] text-slate-500">{mission.id} · revision {mission.revision}</p></div><StatePill state={mission.status.toUpperCase()} /></div><p className="mt-2 text-xs leading-5 text-slate-400">{mission.objective}</p><div className="mt-3 flex items-center justify-between text-[10px] text-slate-500"><span>{passed}/{total} tasks passed</span><span>{mission.evidence.filter(item => item.verified).length} verified evidence item(s)</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-cyan-300" style={{ width: total ? (passed / total * 100) + '%' : '0%' }} /></div></div>; })}</div>}</section>
             <section className="mt-8"><div className="mb-4 flex items-end justify-between"><div><h2 className="text-base font-semibold text-white">LAB capability map</h2><p className="mt-1 text-xs text-slate-500">Current implementation state, not aspirational status</p></div><span className="text-[10px] text-slate-500">M0 foundation</span></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{capabilityCards.map(item => { const Icon = item.icon; const state = status?.capabilities[item.key] || 'PLANNED'; return <div key={item.key} className="rounded-2xl border border-white/10 bg-white/[0.025] p-4"><div className="flex items-start justify-between"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 text-cyan-200"><Icon className="h-4 w-4" /></div><StatePill state={state} /></div><h3 className="mt-4 text-sm font-semibold text-white">{item.label}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{item.description}</p></div>; })}</div></section>
             <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.025] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><GitBranch className="h-4 w-4 text-cyan-300" /> Current canonical project</div><div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-sm font-semibold text-white">{project.name}</p><p className="mt-1 text-xs text-slate-500">{project.repository}</p></div><a href="https://github.com/thuram34/tdbk-v2-platform/pull/661" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-200 hover:text-white">Open implementation PR <ExternalLink className="h-3.5 w-3.5" /></a></div></section>
           </>}
