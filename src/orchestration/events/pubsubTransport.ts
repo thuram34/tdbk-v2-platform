@@ -1,10 +1,7 @@
 import { PubSub, Topic } from '@google-cloud/pubsub';
 import { EventEnvelope } from './types';
 
-const PROJECT_ID =
-  process.env.GOOGLE_CLOUD_PROJECT ||
-  process.env.GCLOUD_PROJECT ||
-  'project-d966df20-6e50-477b-8e2';
+const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
 
 const TOPIC_NAME = process.env.TDBK_PUBSUB_TOPIC || 'tdbk-events';
 
@@ -62,7 +59,7 @@ export class PubSubTransport {
       return {
         status: exists ? 'HEALTHY' : 'UNAVAILABLE',
         details: {
-          projectId: PROJECT_ID,
+          projectId: PROJECT_ID || 'ADC_PROJECT_DISCOVERY',
           topic: TOPIC_NAME,
           topicExists: exists,
         },
