@@ -236,8 +236,7 @@ export interface ExperienceCommandRequest {
     | 'SUBMIT_SUPPLIER_INVOICE'
     | 'APPROVE_SUPPLIER_INVOICE'
     | 'RECORD_STOCK_MOVEMENT'
-    | 'OPEN_CASHIER_SHIFT'
-    | 'CLOSE_CASHIER_SHIFT';
+    | 'RECORD_STOCK_MOVEMENT';
   targetDbkId: string;
   payload: Record<string, unknown>;
 }
