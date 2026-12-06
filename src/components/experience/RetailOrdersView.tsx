@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, LoaderCircle, MapPin, PackageCheck, RefreshCw, Truck, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock3, Copy, ExternalLink, Globe2, LoaderCircle, MapPin, PackageCheck, RefreshCw, Truck, XCircle } from 'lucide-react';
 
 type RetailOrder = {
   id: string;
@@ -34,6 +34,8 @@ export const RetailOrdersView: React.FC<RetailOrdersViewProps> = ({ tenantId, br
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [storefrontEnabled, setStorefrontEnabled] = useState(false);
+  const [savingStorefront, setSavingStorefront] = useState(false);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -55,6 +57,57 @@ export const RetailOrdersView: React.FC<RetailOrdersViewProps> = ({ tenantId, br
   }, [tenantId, branchId, getIdToken]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const token = await getIdToken();
+        if (!token) return;
+        const response = await fetch(`/api/experience/storefront/${encodeURIComponent(tenantId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (active && response.ok) setStorefrontEnabled(data.settings?.enabled === true);
+      } catch {
+        if (active) setStorefrontEnabled(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [tenantId, getIdToken]);
+
+  const toggleStorefront = async () => {
+    setSavingStorefront(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Your session has expired. Sign in again.');
+      const response = await fetch(`/api/experience/storefront/${encodeURIComponent(tenantId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ enabled: !storefrontEnabled, pickupEnabled: true, deliveryEnabled: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error?.message || 'Unable to update your storefront.');
+      setStorefrontEnabled(data.settings?.enabled === true);
+      setNotice(data.settings?.enabled ? 'Your public storefront is now published.' : 'Your public storefront has been unpublished.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update your storefront.');
+    } finally {
+      setSavingStorefront(false);
+    }
+  };
+
+  const storefrontUrl = `${window.location.origin}/shop/${encodeURIComponent(tenantId)}?branchId=${encodeURIComponent(branchId)}`;
+  const copyStorefrontUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(storefrontUrl);
+      setNotice('Storefront link copied.');
+    } catch {
+      setNotice(storefrontUrl);
+    }
+  };
 
   const runOrderAction = async (order: RetailOrder, action: 'cash' | string) => {
     setBusyOrderId(order.id);
@@ -106,6 +159,18 @@ export const RetailOrdersView: React.FC<RetailOrdersViewProps> = ({ tenantId, br
         <button type="button" onClick={() => void loadOrders()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh orders
         </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-4">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-800"><Globe2 className="h-5 w-5" /></div>
+          <div><p className="text-sm font-bold text-neutral-900">Customer storefront</p><p className="mt-1 text-xs text-neutral-500">{storefrontEnabled ? 'Published — customers can browse and place orders.' : 'Not published — only staff can see the store catalogue.'}</p>
+            {storefrontEnabled && <p className="mt-2 break-all text-xs font-semibold text-emerald-800">{storefrontUrl}</p>}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {storefrontEnabled && <><a href={storefrontUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-bold text-neutral-700"><ExternalLink className="h-3.5 w-3.5" /> Open shop</a><button type="button" onClick={() => void copyStorefrontUrl()} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-bold text-neutral-700"><Copy className="h-3.5 w-3.5" /> Copy link</button></>}
+          <button type="button" disabled={savingStorefront} onClick={() => void toggleStorefront()} className={`rounded-lg px-3 py-2 text-xs font-bold text-white disabled:opacity-50 ${storefrontEnabled ? 'bg-neutral-700' : 'bg-emerald-700'}`}>{savingStorefront ? 'Saving…' : storefrontEnabled ? 'Unpublish shop' : 'Publish shop'}</button>
+        </div>
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
