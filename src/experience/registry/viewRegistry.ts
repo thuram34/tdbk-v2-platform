@@ -318,6 +318,14 @@ export class CapabilityViewRegistry {
         viewType: 'OPERATIONAL_FLOW',
         displayOrder: 3,
       },
+      {
+        capabilityId: 'retail_expenses',
+        defaultNavLabel: 'Store Expenses',
+        category: 'FINANCE',
+        iconName: 'Wallet',
+        viewType: 'OPERATIONAL_FLOW',
+        displayOrder: 4,
+      },
 
       // LOGISTICS
       {
