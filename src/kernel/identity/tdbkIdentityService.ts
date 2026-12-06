@@ -19,6 +19,36 @@ import { AuthorizationError, KernelError } from '../errors/kernelErrors';
 import { firebaseIdentityManager } from './firebaseIdentityManager';
 import { tdbkIdentityRepository } from '../../persistence/firestore/repositories/tdbkIdentityRepository';
 
+const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
+      BRANCH_MANAGER: ['BRANCH_OPERATE', 'STAFF_VIEW', 'INVENTORY_MANAGE', 'ORDERS_PROCESS', 'REPORTS_VIEW'],
+      STAFF: ['POS_OPERATE', 'ORDERS_CREATE', 'INVENTORY_VIEW'],
+      AUDITOR: ['REPORTS_VIEW', 'AUDIT_VIEW', 'TRANSACTIONS_VIEW'],
+      INTEGRATION_AGENT: ['API_INGRESS', 'WEBHOOK_PROCESS'],
+      TENANT_ADMIN: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'REPORTS_VIEW'],
+      OWNER_OPERATOR: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'FINANCE_OPERATE', 'REPORTS_VIEW'],
+      SCHOOL_PRINCIPAL: ['attendance:write', 'finance:receive', 'display:manage', 'REPORTS_VIEW', 'read:students', 'write:students', 'manage:school_fees', 'manage:mpesa', 'manage:grades', 'write:interactive_canvas'],
+      TEACHER: ['attendance:write', 'read:students', 'write:students', 'manage:grades', 'write:interactive_canvas'],
+      BURSAR: ['finance:receive', 'REPORTS_VIEW', 'manage:school_fees', 'manage:mpesa'],
+      FINANCE_VIEWER: ['REPORTS_VIEW', 'TRANSACTIONS_VIEW', 'read:financial_reports'],
+      CASHIER: ['pos:checkout', 'execute:pos', 'execute:sales'],
+      STORE_OWNER: ['pos:checkout', 'execute:pos', 'execute:sales', 'INVENTORY_MANAGE', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock'],
+      SHOP_MANAGER: ['pos:checkout', 'execute:pos', 'execute:sales', 'INVENTORY_MANAGE', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock'],
+      CLINICIAN: ['clinical:triage', 'manage:triage', 'manage:patients', 'manage:consultations'],
+      MEDICAL_DIRECTOR: ['clinical:triage', 'display:manage', 'REPORTS_VIEW', 'manage:triage', 'manage:patients', 'manage:consultations', 'manage:display'],
+};
+
+const PROTECTED_TENANT_ROLES = new Set([
+  'TDBK_MASTER_ADMIN',
+  'SYSTEM_ADMIN',
+  'BUSINESS_OWNER',
+  'OWNER_OPERATOR',
+  'TENANT_ADMIN',
+]);
+
+function permissionsForRoles(roles: string[]): string[] {
+  return Array.from(new Set(roles.flatMap((role) => ROLE_DEFAULT_PERMISSIONS[role] || [])));
+}
+
 export class TdbkIdentityService {
   private static instance: TdbkIdentityService;
 
@@ -76,16 +106,43 @@ export class TdbkIdentityService {
       throw new AuthorizationError('Security Violation: Only TDBK MASTER ADMIN can provision BUSINESS_OWNER identity', requestId);
     }
 
-    // Tenant Authority Assertion: Verify that the caller has authority over the requested tenant
+    const isMaster = masterAuthority.isMasterAdmin(principal);
+    const isBusinessOwner = masterAuthority.isBusinessOwner(principal);
+    const roles = request.roles || [];
+    const requestedPermissions = request.permissions || [];
+
+    if (!isMaster && requestedPermissions.includes('*')) {
+      throw new AuthorizationError('Security Violation: Wildcard permissions may only be granted by TDBK MASTER ADMIN', requestId);
+    }
+    if (!isMaster && roles.some((role) => PROTECTED_TENANT_ROLES.has(role)) && !isBusinessOwner) {
+      throw new AuthorizationError('Security Violation: Only a portfolio Business Owner or TDBK MASTER ADMIN may provision privileged tenant roles', requestId);
+    }
+    if (!isMaster && requestedPermissions.some((permission) => !roles.some((role) => (ROLE_DEFAULT_PERMISSIONS[role] || []).includes(permission)))) {
+      throw new AuthorizationError('Security Violation: Requested permissions exceed the assigned role permission set', requestId);
+    }
+
+    // Tenant membership alone is not identity-administration authority.
     if (request.tenantId) {
       await masterAuthority.assertTenantAuthority(context, request.tenantId, 'PROVISION_TDBK_IDENTITY', requestId);
-    } else if (!isRequestingMaster && !masterAuthority.isMasterAdmin(principal)) {
+      if (!isMaster && !isBusinessOwner && !principal.permissions?.includes('STAFF_MANAGE')) {
+        throw new AuthorizationError('Security Violation: STAFF_MANAGE permission is required to provision tenant identities', requestId);
+      }
+    } else if (!isMaster) {
       throw new AuthorizationError('Security Violation: Global identity provisioning requires TDBK MASTER ADMIN authority', requestId);
     }
 
+    const existing = await tdbkIdentityRepository.getIdentity(request.uid);
+    if (existing?.tenantId && existing.tenantId !== (request.tenantId ?? null) && !isMaster) {
+      throw new AuthorizationError('Security Violation: Cross-tenant identity reassignment requires TDBK MASTER ADMIN authority', requestId);
+    }
+    if (existing && (existing.isMaster || existing.roles.includes('TDBK_MASTER_ADMIN') || existing.roles.includes('BUSINESS_OWNER')) && !isMaster) {
+      throw new AuthorizationError('Security Violation: Protected identity cannot be overwritten by a tenant administrator', requestId);
+    }
+
     const now = new Date().toISOString();
-    const roles = request.roles || [];
-    const permissions = request.permissions || [];
+    const permissions = isMaster
+      ? requestedPermissions
+      : Array.from(new Set([...permissionsForRoles(roles), ...requestedPermissions]));
 
     // Default permissions based on roles if none provided
     if (roles.includes('BUSINESS_OWNER') && permissions.length === 0) {
@@ -102,7 +159,7 @@ export class TdbkIdentityService {
       branchId: request.branchId ?? null,
       isMaster: Boolean(request.isMaster),
       disabled: false,
-      createdAt: now,
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
       assignedBy: principal.id,
     };
@@ -395,15 +452,24 @@ export class TdbkIdentityService {
   ): Promise<TdbkIdentityRecord> {
     const { principal, requestId } = context;
 
-    // Check authoritative tenant authority (Master or portfolio Business Owner)
+    // Only the portfolio owner or TDBK master may delegate owner-operator authority.
     await masterAuthority.assertTenantAuthority(context, tenantId, 'PROMOTE_OWNER_OPERATOR', requestId);
+    if (!masterAuthority.isMasterAdmin(principal) && !masterAuthority.isBusinessOwner(principal)) {
+      throw new AuthorizationError('Security Violation: Only the portfolio Business Owner or TDBK MASTER ADMIN may promote an OWNER_OPERATOR', requestId);
+    }
 
     const existing = await tdbkIdentityRepository.getIdentity(targetUid);
+    if (existing?.tenantId && existing.tenantId !== tenantId && !masterAuthority.isMasterAdmin(principal)) {
+      throw new AuthorizationError('Security Violation: Cross-tenant identity reassignment requires TDBK MASTER ADMIN authority', requestId);
+    }
+    if (existing && (existing.isMaster || existing.roles.includes('TDBK_MASTER_ADMIN') || existing.roles.includes('BUSINESS_OWNER')) && !masterAuthority.isMasterAdmin(principal)) {
+      throw new AuthorizationError('Security Violation: Protected identity cannot be converted to OWNER_OPERATOR', requestId);
+    }
     const existingRoles = existing?.roles || [];
     const updatedRoles = Array.from(new Set([...existingRoles, 'OWNER_OPERATOR']));
 
     const operatorPerms = ['TENANT_ADMIN', 'BRANCH_MANAGE', 'STAFF_MANAGE', 'FINANCE_OPERATE', 'REPORTS_VIEW'];
-    const updatedPerms = Array.from(new Set([...(existing?.permissions || []), ...operatorPerms]));
+    const updatedPerms = Array.from(new Set([...permissionsForRoles(updatedRoles), ...operatorPerms]));
 
     const now = new Date().toISOString();
     const record: TdbkIdentityRecord = {
@@ -523,47 +589,44 @@ export class TdbkIdentityService {
   ): Promise<TdbkIdentityRecord> {
     const { principal, requestId } = context;
 
-    // Privilege Escalation Guard: Cannot assign TDBK_MASTER_ADMIN or BUSINESS_OWNER through tenant role assignment
-    if (request.role === 'TDBK_MASTER_ADMIN') {
-      throw new AuthorizationError('Security Violation: TDBK_MASTER_ADMIN must be granted via master authority channel', requestId);
+    const isMaster = masterAuthority.isMasterAdmin(principal);
+    const isBusinessOwner = masterAuthority.isBusinessOwner(principal);
+    if (!Object.prototype.hasOwnProperty.call(ROLE_DEFAULT_PERMISSIONS, request.role)) {
+      throw new AuthorizationError(`Security Violation: Unsupported tenant role '${request.role}'`, requestId);
     }
-    if (request.role === 'BUSINESS_OWNER' && !masterAuthority.isMasterAdmin(principal)) {
-      throw new AuthorizationError('Security Violation: BUSINESS_OWNER must be granted by TDBK MASTER ADMIN', requestId);
+    if (!isMaster && PROTECTED_TENANT_ROLES.has(request.role) && !isBusinessOwner) {
+      throw new AuthorizationError('Security Violation: Privileged tenant roles may only be assigned by the portfolio Business Owner or TDBK MASTER ADMIN', requestId);
+    }
+    if (!isMaster && request.permissions?.includes('*')) {
+      throw new AuthorizationError('Security Violation: Wildcard permissions may only be granted by TDBK MASTER ADMIN', requestId);
+    }
+    if (!isMaster && request.permissions?.some((permission) => !(ROLE_DEFAULT_PERMISSIONS[request.role] || []).includes(permission))) {
+      throw new AuthorizationError('Security Violation: Requested permissions exceed the assigned role permission set', requestId);
     }
 
-    // Check authority over target tenant
+    // Tenant membership alone is not identity-administration authority.
     await masterAuthority.assertTenantAuthority(context, request.tenantId, 'ASSIGN_TENANT_ROLE', requestId);
+    if (!isMaster && !isBusinessOwner && !principal.permissions?.includes('STAFF_MANAGE')) {
+      throw new AuthorizationError('Security Violation: STAFF_MANAGE permission is required to assign tenant roles', requestId);
+    }
 
     const existing = await tdbkIdentityRepository.getIdentity(request.targetUid);
-
-    // Cross-tenant user protection: if target is assigned to a different tenant, check caller's authority over that tenant as well
-    if (existing?.tenantId && existing.tenantId !== request.tenantId && !masterAuthority.isMasterAdmin(principal)) {
-      await masterAuthority.assertTenantAuthority(context, existing.tenantId, 'REASSIGN_TENANT_USER', requestId);
+    if (existing?.tenantId && existing.tenantId !== request.tenantId && !isMaster) {
+      throw new AuthorizationError('Security Violation: Cross-tenant identity reassignment requires TDBK MASTER ADMIN authority', requestId);
+    }
+    if (existing && (existing.isMaster || existing.roles.includes('TDBK_MASTER_ADMIN') || existing.roles.includes('BUSINESS_OWNER')) && !isMaster) {
+      throw new AuthorizationError('Security Violation: Protected identity cannot be modified by a tenant administrator', requestId);
     }
 
     const existingRoles = existing?.roles || [];
     const updatedRoles = Array.from(new Set([...existingRoles, request.role]));
 
-    const defaultPerms: Record<string, string[]> = {
-      BRANCH_MANAGER: ['BRANCH_OPERATE', 'STAFF_VIEW', 'INVENTORY_MANAGE', 'ORDERS_PROCESS', 'REPORTS_VIEW'],
-      STAFF: ['POS_OPERATE', 'ORDERS_CREATE', 'INVENTORY_VIEW'],
-      AUDITOR: ['REPORTS_VIEW', 'AUDIT_VIEW', 'TRANSACTIONS_VIEW'],
-      INTEGRATION_AGENT: ['API_INGRESS', 'WEBHOOK_PROCESS'],
-      TENANT_ADMIN: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'REPORTS_VIEW'],
-      OWNER_OPERATOR: ['TENANT_ADMIN', 'STAFF_MANAGE', 'BRANCH_MANAGE', 'FINANCE_OPERATE', 'REPORTS_VIEW'],
-      SCHOOL_PRINCIPAL: ['attendance:write', 'finance:receive', 'display:manage', 'REPORTS_VIEW', 'read:students', 'write:students', 'manage:school_fees', 'manage:mpesa', 'manage:grades', 'write:interactive_canvas'],
-      TEACHER: ['attendance:write', 'read:students', 'write:students', 'manage:grades', 'write:interactive_canvas'],
-      BURSAR: ['finance:receive', 'REPORTS_VIEW', 'manage:school_fees', 'manage:mpesa'],
-      FINANCE_VIEWER: ['REPORTS_VIEW', 'TRANSACTIONS_VIEW', 'read:financial_reports'],
-      CASHIER: ['pos:checkout', 'execute:pos', 'execute:sales'],
-      STORE_OWNER: ['pos:checkout', 'execute:pos', 'execute:sales', 'INVENTORY_MANAGE', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock'],
-      SHOP_MANAGER: ['pos:checkout', 'execute:pos', 'execute:sales', 'INVENTORY_MANAGE', 'REPORTS_VIEW', 'read:inventory', 'write:inventory', 'manage:stock'],
-      CLINICIAN: ['clinical:triage', 'manage:triage', 'manage:patients', 'manage:consultations'],
-      MEDICAL_DIRECTOR: ['clinical:triage', 'display:manage', 'REPORTS_VIEW', 'manage:triage', 'manage:patients', 'manage:consultations', 'manage:display'],
-    };
+    const defaultPerms = ROLE_DEFAULT_PERMISSIONS;
 
     const addedPerms = request.permissions || defaultPerms[request.role] || [];
-    const updatedPerms = Array.from(new Set([...(existing?.permissions || []), ...addedPerms]));
+    const updatedPerms = isMaster
+      ? Array.from(new Set([...(existing?.permissions || []), ...addedPerms]))
+      : permissionsForRoles(updatedRoles);
 
     const now = new Date().toISOString();
     const record: TdbkIdentityRecord = {
@@ -634,6 +697,14 @@ export class TdbkIdentityService {
       masterAuthority.assertMasterAuthority(principal, 'REVOKE_BUSINESS_OWNER', requestId);
     } else if (existing.tenantId) {
       await masterAuthority.assertTenantAuthority(context, existing.tenantId, 'REVOKE_TENANT_ROLE', requestId);
+      const isMaster = masterAuthority.isMasterAdmin(principal);
+      const isBusinessOwner = masterAuthority.isBusinessOwner(principal);
+      if (!isMaster && !isBusinessOwner && !principal.permissions?.includes('STAFF_MANAGE')) {
+        throw new AuthorizationError('Security Violation: STAFF_MANAGE permission is required to revoke tenant roles', requestId);
+      }
+      if (!isMaster && request.role && PROTECTED_TENANT_ROLES.has(request.role)) {
+        throw new AuthorizationError('Security Violation: Only the portfolio Business Owner or TDBK MASTER ADMIN may revoke privileged tenant roles', requestId);
+      }
     } else if (!masterAuthority.isMasterAdmin(principal)) {
       throw new AuthorizationError('Security Violation: Unauthorized role revocation attempt on global identity', requestId);
     }
@@ -653,7 +724,7 @@ export class TdbkIdentityService {
       }
       const claims: TdbkIdentityClaims = {
         roles: updatedRoles,
-        permissions: existing.permissions,
+        permissions: permissionsForRoles(updatedRoles),
         tenantId: existing.tenantId,
         branchId: existing.branchId,
         isMaster,
@@ -665,6 +736,7 @@ export class TdbkIdentityService {
     const updatedRecord: TdbkIdentityRecord = {
       ...existing,
       roles: updatedRoles,
+      permissions: request.role ? permissionsForRoles(updatedRoles) : [],
       isMaster,
       updatedAt: now,
       assignedBy: principal.id,
