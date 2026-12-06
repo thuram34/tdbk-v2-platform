@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveProviderOperationIdentity } from '../bridge/providerOperationIdentity';
 import { MpesaBridge } from '../bridge/adapters/mpesaBridge';
 import { BankBridge } from '../bridge/adapters/bankBridge';
@@ -10,6 +10,9 @@ import { bridgeRegistry } from '../bridge/registry';
 import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { workflowStepExecutionRepository } from '../../persistence/firestore/repositories/workflowStepExecutionRepository';
 import { workflowEngine } from '../workflow/engine';
+import { connectorConnectionRepository } from '../../persistence/firestore/repositories/connectorConnectionRepository';
+import { financialLedgerRepository } from '../../persistence/firestore/repositories/financialLedgerRepository';
+import type { SecurityContext } from '../../kernel/types';
 
 describe('Gate 04 — external side-effect identity and mapping', () => {
   const tenantId = 'tenant_gate04_identity';
@@ -17,6 +20,66 @@ describe('Gate 04 — external side-effect identity and mapping', () => {
   beforeEach(() => {
     firestoreClient.clearAllForTesting();
   });
+
+  async function seedMpesaConnection(): Promise<void> {
+    await connectorConnectionRepository.saveConnection(tenantId, 'conn_bridge_mpesa', {
+      connectionId: 'conn_bridge_mpesa',
+      tenantId,
+      bridgeId: 'bridge_mpesa',
+      provider: 'SAFARICOM_MPESA',
+      status: 'CONFIGURED',
+      enabled: true,
+      configurationVersion: 1,
+      parameters: {
+        MPESA_SHORTCODE: '174379',
+        MPESA_CALLBACK_URL: 'https://staging.example.test/mpesa/callback',
+        MPESA_BASE_URL: 'https://api.safaricom.co.ke',
+      },
+      secretRefs: {
+        MPESA_CONSUMER_KEY: { name: 'TDBK_TEST_MPESA_CONSUMER_KEY', provider: 'CLOUD_RUN_ENV' },
+        MPESA_CONSUMER_SECRET: { name: 'TDBK_TEST_MPESA_CONSUMER_SECRET', provider: 'CLOUD_RUN_ENV' },
+        MPESA_PASSKEY: { name: 'TDBK_TEST_MPESA_PASSKEY', provider: 'CLOUD_RUN_ENV' },
+      },
+      configuredAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastHealthCheckAt: null,
+      lastHealthStatus: 'UNKNOWN',
+      lastErrorCode: null,
+    });
+    process.env.TDBK_TEST_MPESA_CONSUMER_KEY = 'test-consumer-key';
+    process.env.TDBK_TEST_MPESA_CONSUMER_SECRET = 'test-consumer-secret';
+    process.env.TDBK_TEST_MPESA_PASSKEY = 'test-passkey';
+  }
+
+  function mpesaContext(): SecurityContext {
+    return {
+      requestId: 'req_gate04_mpesa_idempotency',
+      correlationId: 'corr_gate04_mpesa_idempotency',
+      timestamp: new Date().toISOString(),
+      principal: {
+        id: 'usr_gate04_mpesa',
+        tenantId,
+        branchId: 'branch_main',
+        roles: ['OWNER_OPERATOR'],
+        permissions: ['FINANCE_OPERATE'],
+        isMaster: false,
+        authTime: Date.now(),
+        tokenSource: 'JWT',
+      },
+      tenantContext: {
+        tenantId,
+        name: 'Gate 04 Test Tenant',
+        blueprintId: 'hardware_v1',
+        status: 'ACTIVE',
+      },
+      branchContext: {
+        branchId: 'branch_main',
+        name: 'Main Branch',
+        isHeadquarters: true,
+        status: 'ACTIVE',
+      },
+    };
+  }
 
   it('derives the same provider identity for the same execution and operation', () => {
     expect(deriveProviderOperationIdentity('exec_01', 'STK_PUSH'))
@@ -292,4 +355,103 @@ describe('Gate 04 — external side-effect identity and mapping', () => {
       outcomeState: 'RECONCILED_SUCCESS',
     })).rejects.toThrow('reconciled state without provider reconciliation support');
   });
+  it('M-PESA_01: production STK Push reuses a completed result for the same idempotency key', async () => {
+    const previous = {
+      nodeEnv: process.env.NODE_ENV,
+      vitest: process.env.VITEST,
+      driver: process.env.TDBK_PERSISTENCE_DRIVER,
+    };
+    process.env.NODE_ENV = 'production';
+    process.env.VITEST = 'false';
+    process.env.TDBK_PERSISTENCE_DRIVER = 'test_memory';
+    await seedMpesaConnection();
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'test-access-token' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({
+        CheckoutRequestID: 'CO_GATE04_IDEMPOTENT',
+        MerchantRequestID: 'MR_GATE04_IDEMPOTENT',
+        ResponseDescription: 'Success. Request accepted for processing',
+        CustomerMessage: 'STK push sent to phone',
+        ResponseCode: '0',
+      }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const bridge = new MpesaBridge();
+      const payload = {
+        phoneNumber: '254700000000',
+        amount: 100,
+        accountReference: 'GATE04-001',
+        transactionDesc: 'Idempotency regression test',
+        idempotencyKey: 'gate04_payment_001',
+      };
+      const first = await bridge.execute(mpesaContext(), 'STK_PUSH', payload);
+      const second = await bridge.execute(mpesaContext(), 'STK_PUSH', payload);
+
+      expect(first.status).toBe('PENDING');
+      expect(second).toEqual(first);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const transaction = await financialLedgerRepository.getTransaction(tenantId, 'mpesa_CO_GATE04_IDEMPOTENT');
+      expect(transaction?.status).toBe('PENDING');
+    } finally {
+      vi.unstubAllGlobals();
+      if (previous.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous.nodeEnv;
+      if (previous.vitest === undefined) delete process.env.VITEST; else process.env.VITEST = previous.vitest;
+      if (previous.driver === undefined) delete process.env.TDBK_PERSISTENCE_DRIVER; else process.env.TDBK_PERSISTENCE_DRIVER = previous.driver;
+      delete process.env.TDBK_TEST_MPESA_CONSUMER_KEY;
+      delete process.env.TDBK_TEST_MPESA_CONSUMER_SECRET;
+      delete process.env.TDBK_TEST_MPESA_PASSKEY;
+    }
+  });
+
+  it('M-PESA_02: ambiguous provider timeout is parked for reconciliation and never blindly replayed', async () => {
+    const previous = {
+      nodeEnv: process.env.NODE_ENV,
+      vitest: process.env.VITEST,
+      driver: process.env.TDBK_PERSISTENCE_DRIVER,
+    };
+    process.env.NODE_ENV = 'production';
+    process.env.VITEST = 'false';
+    process.env.TDBK_PERSISTENCE_DRIVER = 'test_memory';
+    await seedMpesaConnection();
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'test-access-token' }) })
+      .mockRejectedValueOnce(new Error('network timeout after provider may have accepted request'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const bridge = new MpesaBridge();
+      const payload = {
+        phoneNumber: '254700000000',
+        amount: 100,
+        accountReference: 'GATE04-002',
+        transactionDesc: 'Ambiguous outcome regression test',
+        idempotencyKey: 'gate04_payment_ambiguous_002',
+      };
+      await expect(bridge.execute(mpesaContext(), 'STK_PUSH', payload)).rejects.toThrow(/outcome is uncertain/i);
+      const second = await bridge.execute(mpesaContext(), 'STK_PUSH', payload);
+
+      expect(second.status).toBe('REQUIRES_RECONCILIATION');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const transactions = await financialLedgerRepository.getTransaction(
+        tenantId,
+        'mpesa_init_' + (await import('../bridge/externalOperationGuard')).externalOperationRequestHash({
+          tenantId,
+          idempotencyKey: payload.idempotencyKey,
+        }).slice(0, 32)
+      );
+      expect(transactions?.status).toBe('RECONCILIATION_REQUIRED');
+    } finally {
+      vi.unstubAllGlobals();
+      if (previous.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous.nodeEnv;
+      if (previous.vitest === undefined) delete process.env.VITEST; else process.env.VITEST = previous.vitest;
+      if (previous.driver === undefined) delete process.env.TDBK_PERSISTENCE_DRIVER; else process.env.TDBK_PERSISTENCE_DRIVER = previous.driver;
+      delete process.env.TDBK_TEST_MPESA_CONSUMER_KEY;
+      delete process.env.TDBK_TEST_MPESA_CONSUMER_SECRET;
+      delete process.env.TDBK_TEST_MPESA_PASSKEY;
+    }
+  });
+
 });
