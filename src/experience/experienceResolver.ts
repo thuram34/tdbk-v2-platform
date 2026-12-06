@@ -500,6 +500,7 @@ export class ExperienceResolver {
           amount,
           accountReference: reference,
           transactionDesc: `TDBK Action: ${actionName}`,
+          idempotencyKey: String(innerPayload.idempotencyKey || actionPayload.idempotencyKey || '').trim(),
         });
 
         const actionResult: Record<string, unknown> = {
@@ -508,7 +509,7 @@ export class ExperienceResolver {
           providerReference: bridgeRes.providerReference,
           amount: bridgeRes.amount,
           currency: bridgeRes.currency,
-          message: 'STK Push submitted. Payment remains pending until trusted provider confirmation is received.',
+          message: bridgeRes.status === 'REQUIRES_RECONCILIATION' ? 'A previous STK Push request is unresolved. Do not retry; provider reconciliation is required.' : 'STK Push submitted. Payment remains pending until trusted provider confirmation is received.',
           details: bridgeRes.data,
         };
 
