@@ -57,6 +57,13 @@ export class CashierShiftService {
     return { tenantId, branchId };
   }
 
+  async getActiveShift(context: SecurityContext, dbkId: string): Promise<CashierShiftResult | null> {
+    const { tenantId, branchId } = await this.authorize(context, dbkId, 'READ_CASHIER_SHIFT');
+    const existing = await firestoreClient.get<Record<string, any>>(shiftPath(tenantId, branchId, context.principal.id));
+    if (!existing || existing.status !== 'OPEN') return null;
+    return this.toResult(existing, false);
+  }
+
   async openShift(context: SecurityContext, dbkId: string, input: OpenCashierShiftInput): Promise<CashierShiftResult> {
     const { tenantId, branchId } = await this.authorize(context, dbkId, 'OPEN_CASHIER_SHIFT');
     if (!input || !/^[A-Za-z0-9_-]{3,120}$/.test(input.shiftId || '')) fail('A valid shift ID is required.', context.requestId);
