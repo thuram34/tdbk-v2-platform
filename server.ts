@@ -1514,8 +1514,10 @@ async function startServer() {
         userAgent: req.headers['user-agent'] || 'TDBK Public Storefront',
       };
       const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      const suppliedIdempotencyKey = String(req.headers['idempotency-key'] || '');
+      const idempotencyKey = /^[A-Za-z0-9_-]{16,120}$/.test(suppliedIdempotencyKey) ? suppliedIdempotencyKey : randomUUID().replace(/-/g, '');
       const result = await retailOrderService.createOnlineOrder(context, dbkId, {
-        orderId: `web_${randomUUID().replace(/-/g, '')}`,
+        orderId: `web_${idempotencyKey}`,
         items: Array.isArray(req.body?.items) ? req.body.items.map((item: any) => ({
           inventoryRecordId: String(item?.inventoryRecordId || ''),
           quantity: Number(item?.quantity),
