@@ -316,6 +316,52 @@ describe('TDBK V2 — Transactional Outbox & Event Delivery Reliability Hardenin
     expect(executionCount).toBe(1);
   });
 
+  it('OUTBOX_21: Duplicate enqueue preserves DELIVERED state', async () => {
+    const eventId = 'evt_21_' + Date.now();
+    const envelope = {
+      eventId,
+      eventType: 'business.created.v1' as const,
+      eventVersion: 'v1',
+      occurredAt: new Date().toISOString(),
+      tenantId,
+      branchId: 'branch_hq',
+      principalId: 'usr_admin',
+      correlationId: 'corr_21',
+      causationId: null,
+      source: 'outbox_test',
+      payload: { entityId: 'entity_21' },
+      metadata: {},
+    };
+    let executions = 0;
+    await outboxEngine.enqueueEvent(tenantId, envelope);
+    await outboxEngine.processTenantOutbox(tenantId, 'worker_21', 30000, async () => { executions += 1; });
+
+    await outboxEngine.enqueueEvent(tenantId, { ...envelope, occurredAt: new Date().toISOString() });
+    expect((await outboxRepository.getOutbox(tenantId, eventId))?.status).toBe('DELIVERED');
+    const secondRun = await outboxEngine.processTenantOutbox(tenantId, 'worker_21', 30000, async () => { executions += 1; });
+    expect(secondRun.processed).toBe(0);
+    expect(executions).toBe(1);
+  });
+
+  it('OUTBOX_22: Reusing an event ID for a different payload is rejected', async () => {
+    const eventId = 'evt_22_' + Date.now();
+    const base = {
+      eventId,
+      eventType: 'business.created.v1' as const,
+      eventVersion: 'v1',
+      occurredAt: new Date().toISOString(),
+      tenantId,
+      branchId: 'branch_hq',
+      principalId: 'usr_admin',
+      correlationId: 'corr_22',
+      causationId: null,
+      source: 'outbox_test',
+      metadata: {},
+    };
+    await outboxEngine.enqueueEvent(tenantId, { ...base, payload: { entityId: 'entity_original' } });
+    await expect(outboxEngine.enqueueEvent(tenantId, { ...base, payload: { entityId: 'entity_tampered' } })).rejects.toThrow(/reused for a different event payload/i);
+  });
+
   it('OUTBOX_14 & 15: Tenant isolation prevents Tenant A from accessing Tenant B outbox', async () => {
     const eventId = 'evt_14_' + Date.now();
     await outboxEngine.enqueueEvent(tenantId, {
