@@ -1472,6 +1472,9 @@ async function startServer() {
       const { dbkId } = req.params;
       const ip = req.ip || 'unknown';
       const now = Date.now();
+      if (publicRetailAttempts.size > 5000) {
+        for (const [key, value] of publicRetailAttempts) if (value.resetAt <= now) publicRetailAttempts.delete(key);
+      }
       const limit = publicRetailAttempts.get(ip);
       if (limit && limit.resetAt > now && limit.count >= 8) {
         return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many checkout attempts. Please wait a minute and try again.' } });
@@ -1540,7 +1543,7 @@ async function startServer() {
         userAgent: req.headers['user-agent'],
       });
       await masterAuthority.assertTenantAuthority(context.principal, dbkId, 'READ_STOREFRONT_SETTINGS', context.requestId);
-      const allowedRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'DBK_ADMIN'];
+      const allowedRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'DBK_ADMIN', 'OWNER_OPERATOR', 'BUSINESS_OWNER'];
       if (!context.principal.isMaster && !context.principal.roles.some((role) => allowedRoles.includes(role))) {
         throw new KernelError('AUTHORIZATION_ERROR', 'Only store management can change storefront publication.', 403, context.requestId);
       }
