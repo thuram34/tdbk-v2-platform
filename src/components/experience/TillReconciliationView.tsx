@@ -10,6 +10,7 @@ interface TillShift {
   status: 'OPEN' | 'CLOSED';
   openingFloatKes: number;
   cashSalesKes: number;
+  cashExpensesKes: number;
   cashTransactions: number;
   openedAt: string;
   closedAt?: string;
@@ -139,7 +140,8 @@ export const TillReconciliationView: React.FC<{ experience: DbkExperienceResolve
               <div className="flex justify-between text-sm"><span>Opening float</span><strong>{kes(activeShift.openingFloatKes)}</strong></div>
               <div className="flex justify-between text-sm"><span>Cash sales</span><strong>{kes(activeShift.cashSalesKes)}</strong></div>
               <div className="flex justify-between text-sm"><span>Cash transactions</span><strong>{activeShift.cashTransactions}</strong></div>
-              <div className="border-t border-emerald-200 pt-3 flex justify-between text-sm"><span className="font-semibold">Expected before drops</span><strong>{kes(activeShift.openingFloatKes + activeShift.cashSalesKes)}</strong></div>
+              <div className="flex justify-between text-sm"><span>Cash expenses</span><strong>{kes(activeShift.cashExpensesKes || 0)}</strong></div>
+              <div className="border-t border-emerald-200 pt-3 flex justify-between text-sm"><span className="font-semibold">Expected before drops</span><strong>{kes(activeShift.openingFloatKes + activeShift.cashSalesKes - (activeShift.cashExpensesKes || 0))}</strong></div>
             </div>
           </article>
           <form onSubmit={closeShift} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5">
