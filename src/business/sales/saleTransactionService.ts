@@ -323,7 +323,7 @@ export class SaleTransactionService {
 
       let activeCashShift: Record<string, unknown> | null = null;
       const activeCashShiftPath = `/tenants/${tenantId}/cashier_shift_sessions/${branchId}_${context.principal.id}`;
-      if (paymentMethod === 'CASH' && paymentStatus === 'PAID') {
+      if (context.tenantContext?.blueprintId === 'retail_v1' && paymentMethod === 'CASH' && paymentStatus === 'PAID') {
         const shift = await transaction.get<Record<string, unknown>>(activeCashShiftPath);
         if (!shift || shift.status !== 'OPEN') {
           fail('Open a cashier till shift before accepting a cash payment.', context.requestId);
