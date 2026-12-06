@@ -56,6 +56,41 @@ describe('RetailOrderService', () => {
     await seedProduct();
   });
 
+  it('accepts orders from the isolated public shopper identity', async () => {
+    const base = makeContext();
+    const publicContext = makeContext({
+      principal: { ...base.principal, id: 'public-shopper:test', roles: ['PUBLIC_SHOPPER'], permissions: ['execute:sales'] },
+    });
+    const result = await retailOrderService.createOnlineOrder(publicContext, tenantId, {
+      orderId: 'public_order_001', items: [{ inventoryRecordId: productId, quantity: 2 }],
+      customerName: 'Online Shopper', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+    }, true);
+    expect(result).toMatchObject({ orderId: 'public_order_001', status: 'PLACED', totalAmountKes: 500 });
+    const stock: any = await firestoreClient.get(`/tenants/${tenantId}/entities/stock_control/records/${productId}`);
+    expect(stock.attributes.quantityReserved).toBe(2);
+  });
+
+  it('rejects public submission when the caller is not a public shopper principal', async () => {
+    await expect(retailOrderService.createOnlineOrder(makeContext(), tenantId, {
+      orderId: 'public_order_002', items: [{ inventoryRecordId: productId, quantity: 1 }],
+      customerName: 'Online Shopper', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+    }, true)).rejects.toThrow(/public shopper context/i);
+  });
+
+  it('does not allow hidden inventory items to be ordered through the public channel', async () => {
+    await firestoreClient.update(`/tenants/${tenantId}/entities/stock_control/records/${productId}`, {
+      attributes: { skuCode: 'SKU-001', itemName: 'Rice 2kg', quantityOnHand: 10, unitPrice: 250, publicVisible: false },
+    });
+    const base = makeContext();
+    const publicContext = makeContext({
+      principal: { ...base.principal, id: 'public-shopper:hidden', roles: ['PUBLIC_SHOPPER'], permissions: ['execute:sales'] },
+    });
+    await expect(retailOrderService.createOnlineOrder(publicContext, tenantId, {
+      orderId: 'public_order_hidden', items: [{ inventoryRecordId: productId, quantity: 1 }],
+      customerName: 'Online Shopper', customerPhone: '+254700000001', fulfilmentType: 'PICKUP',
+    }, true)).rejects.toThrow(/not available for online ordering/i);
+  });
+
   it('reserves branch stock and records an online order in one transaction', async () => {
     const result = await retailOrderService.createOnlineOrder(makeContext(), tenantId, {
       orderId: 'web_order_001', items: [{ inventoryRecordId: productId, quantity: 3 }],
