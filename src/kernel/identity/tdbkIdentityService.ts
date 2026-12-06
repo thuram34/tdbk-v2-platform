@@ -20,6 +20,9 @@ import { firebaseIdentityManager } from './firebaseIdentityManager';
 import { tdbkIdentityRepository } from '../../persistence/firestore/repositories/tdbkIdentityRepository';
 
 const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
+  TDBK_MASTER_ADMIN: ['*'],
+  SYSTEM_ADMIN: ['*'],
+  BUSINESS_OWNER: ['PORTFOLIO_READ', 'PORTFOLIO_WRITE', 'DBK_PROVISION', 'DBK_MANAGE', 'FINANCE_READ', 'REPORTS_VIEW'],
       BRANCH_MANAGER: ['BRANCH_OPERATE', 'STAFF_VIEW', 'INVENTORY_MANAGE', 'ORDERS_PROCESS', 'REPORTS_VIEW'],
       STAFF: ['POS_OPERATE', 'ORDERS_CREATE', 'INVENTORY_VIEW'],
       AUDITOR: ['REPORTS_VIEW', 'AUDIT_VIEW', 'TRANSACTIONS_VIEW'],
