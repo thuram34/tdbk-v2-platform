@@ -1,6 +1,7 @@
 substitutions:
   _SERVICE_NAME: "tdbk-v2"
   _DEPLOY_REGION: "africa-south1"
+  _FIREBASE_STORAGE_BUCKET: ""
 
 availableSecrets:
   secretManager:
@@ -49,12 +50,14 @@ steps:
       - '-c'
       - |-
         set -euo pipefail
+        test -n "${_FIREBASE_STORAGE_BUCKET}" || { echo "FIREBASE_STORAGE_BUCKET is required for server-side document storage" >&2; exit 1; }
         IMAGE="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
         gcloud run deploy "${_SERVICE_NAME}" \
           --image="$$IMAGE" \
           --region="${_DEPLOY_REGION}" \
           --platform=managed \
           --service-account="tdbk-runtime@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --update-env-vars="FIREBASE_STORAGE_BUCKET=${_FIREBASE_STORAGE_BUCKET}" \
           --allow-unauthenticated \
           --quiet
 
