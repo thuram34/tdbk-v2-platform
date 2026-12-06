@@ -143,7 +143,6 @@ export class DocumentIngestionService {
           status: 'ACCEPTED',
           contentSnippet: req.textContent ? req.textContent.substring(0, 500) : existing.contentSnippet,
         };
-        await documentStore.persistDocument(ctx, completed);
         const retryEvent = {
           eventId: `evt_doc_${completed.documentId}_ingested`,
           eventType: 'document.ingested.v1' as const,
@@ -159,6 +158,7 @@ export class DocumentIngestionService {
           metadata: {},
         };
         await outboxEngine.enqueueEvent(req.tenantId, retryEvent, undefined, ctx.principal.id);
+        await documentStore.persistDocument(ctx, completed);
         return completed;
       }
 
@@ -204,24 +204,9 @@ export class DocumentIngestionService {
     // non-final so a failed upload can be resumed on the next identical request.
     await documentStore.persistDocument(ctx, metadata);
     await documentStore.persistRawContent(ctx, metadata, rawContent);
-    metadata.status = 'ACCEPTED';
-    await documentStore.persistDocument(ctx, metadata);
 
-    // 8. Audit event
-    auditLogger.logAuditEvent(ctx, {
-      action: 'DOCUMENT_UPLOADED',
-      targetResource: `document:${documentId}`,
-      outcome: 'ALLOWED',
-      details: {
-        documentId,
-        fileName: req.fileName,
-        fileSize,
-        documentType,
-        checksum,
-        storagePath,
-      }
-    });
-
+    // 8. Commit the lifecycle event before marking the document complete. If
+    // event persistence fails, the PROCESSING record can be retried safely.
     // 9. Commit the lifecycle event to the durable outbox before returning success.
     const eventEnvelope = {
       eventId: `evt_doc_${documentId}_ingested`,
@@ -238,6 +223,17 @@ export class DocumentIngestionService {
       metadata: {},
     };
     await outboxEngine.enqueueEvent(req.tenantId, eventEnvelope, undefined, ctx.principal.id);
+
+    metadata.status = 'ACCEPTED';
+    await documentStore.persistDocument(ctx, metadata);
+
+    // 10. Audit event is emitted only after the durable document/outbox commit.
+    auditLogger.logAuditEvent(ctx, {
+      action: 'DOCUMENT_UPLOADED',
+      targetResource: `document:${documentId}`,
+      outcome: 'ALLOWED',
+      details: { documentId, fileName: req.fileName, fileSize, documentType, checksum, storagePath }
+    });
 
     return metadata;
   }
