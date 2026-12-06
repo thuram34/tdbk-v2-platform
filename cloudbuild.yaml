@@ -57,7 +57,7 @@ steps:
           --region="${_DEPLOY_REGION}" \
           --platform=managed \
           --service-account="tdbk-runtime@${PROJECT_ID}.iam.gserviceaccount.com" \
-          --update-env-vars="FIREBASE_STORAGE_BUCKET=${_FIREBASE_STORAGE_BUCKET}" \
+          --update-env-vars="FIREBASE_STORAGE_BUCKET=${_FIREBASE_STORAGE_BUCKET},GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
           --allow-unauthenticated \
           --quiet
 
