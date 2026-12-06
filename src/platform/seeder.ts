@@ -35,10 +35,9 @@ export async function seedDemoDbks(force: boolean = false): Promise<void> {
     throw new Error('FATAL: seedDemoDbks cannot be run in a production environment.');
   }
 
-  const existing = await dbkRegistry.listAllDbks(masterCtx);
-  if (existing.length >= 4) {
-    return; // Already seeded
-  }
+  // Each fixture is guarded by its own stable DBK ID below. Do not use a
+  // global count threshold: adding a new fixture (such as retail_v1) must
+  // still seed into environments that already contain the earlier fixtures.
 
   // 1. Education DBK
   if (!await dbkRegistry.hasDbk('tenant_school_01')) {

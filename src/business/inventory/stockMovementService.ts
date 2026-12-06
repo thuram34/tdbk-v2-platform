@@ -118,7 +118,7 @@ export class StockMovementService {
       context.principal,
       'manage',
       'inventory:movement',
-      { tenantId, branchId, requiredPermission: 'manage:inventory', requestId: context.requestId },
+      { tenantId, branchId, requiredPermission: 'manage:stock', requestId: context.requestId },
     );
     if (!authorization.allowed) {
       throw new KernelError('AUTHORIZATION_ERROR', authorization.reason, 403, context.requestId);
@@ -212,6 +212,14 @@ export class StockMovementService {
 
       if (sourceAfter < 0) {
         throw new KernelError('CONFLICT', `Insufficient stock: requested ${input.quantity}, available ${sourceBefore}.`, 409, context.requestId);
+      }
+
+      const quantityReserved = Number(source.attributes?.quantityReserved ?? 0);
+      if (!Number.isSafeInteger(quantityReserved) || quantityReserved < 0 || quantityReserved > sourceBefore) {
+        fail('Inventory item has an invalid reserved stock balance.', context.requestId);
+      }
+      if (sourceAfter < quantityReserved) {
+        throw new KernelError('CONFLICT', `Stock movement would reduce available stock below the ${quantityReserved} units reserved for online orders.`, 409, context.requestId);
       }
       if (!Number.isSafeInteger(sourceAfter) || (destinationAfter !== undefined && !Number.isSafeInteger(destinationAfter))) {
         fail('Stock movement would exceed the supported integer quantity range.', context.requestId);
