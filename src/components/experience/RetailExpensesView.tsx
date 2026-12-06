@@ -10,6 +10,7 @@ export const RetailExpensesView: React.FC<{ experience: DbkExperienceResolved }>
   const { getIdToken } = useAuth();
   const [records, setRecords] = useState<ExperienceEntityRecord[]>([]);
   const [amountKes, setAmountKes] = useState('');
+  const [expenseId, setExpenseId] = useState('');
   const [category, setCategory] = useState('SUPPLIES');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'MPESA' | 'CARD' | 'BANK_TRANSFER'>('CASH');
   const [description, setDescription] = useState('');
@@ -56,7 +57,10 @@ export const RetailExpensesView: React.FC<{ experience: DbkExperienceResolved }>
     setError(null);
     setNotice(null);
     try {
-      await api('POST', { amountKes: Number(amountKes), category, paymentMethod, description, receiptReference });
+      const requestId = expenseId || `expense_${crypto.randomUUID().replace(/-/g, '')}`;
+      setExpenseId(requestId);
+      await api('POST', { expenseId: requestId, amountKes: Number(amountKes), category, paymentMethod, description, receiptReference });
+      setExpenseId('');
       setAmountKes('');
       setDescription('');
       setReceiptReference('');
