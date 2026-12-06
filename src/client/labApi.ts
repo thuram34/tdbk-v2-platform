@@ -31,3 +31,27 @@ export async function getLabStatus(idToken: string): Promise<LabStatusResponse> 
   }
   return data as LabStatusResponse;
 }
+
+export interface LabMissionSummary {
+  id: string;
+  title: string;
+  objective: string;
+  status: 'planned' | 'active' | 'blocked' | 'completed' | 'cancelled';
+  revision: number;
+  updatedAt: string;
+  tasks: Array<{ id: string; title: string; status: string; actionClass: string; approvalRequired: boolean }>;
+  evidence: Array<{ id: string; verified: boolean; summary: string }>;
+}
+
+export async function getLabMissions(idToken: string): Promise<LabMissionSummary[]> {
+  const response = await fetch('/api/lab/missions', {
+    method: 'GET',
+    headers: { Authorization: 'Bearer ' + idToken },
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message || 'LAB mission request failed (' + response.status + ').');
+  }
+  return Array.isArray(data?.missions) ? data.missions as LabMissionSummary[] : [];
+}
