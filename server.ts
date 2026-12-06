@@ -1393,6 +1393,207 @@ async function startServer() {
 
 
   // -------------------------------------------------------------
+  // PUBLIC RETAIL STOREFRONT — published catalogue and guest checkout
+  // -------------------------------------------------------------
+  const publicRetailAttempts = new Map<string, { count: number; resetAt: number }>();
+  const getPublishedRetailStore = async (dbkId: string, requestedBranchId?: string) => {
+    if (!/^[A-Za-z0-9_-]{3,120}$/.test(dbkId)) {
+      throw new KernelError('VALIDATION_ERROR', 'Invalid store identifier.', 400);
+    }
+    const dbk = await dbkRegistryRepository.getDbk(dbkId);
+    const storefront = (dbk?.metadata?.publicStorefront || {}) as Record<string, unknown>;
+    if (!dbk || dbk.status !== 'ACTIVE' || dbk.blueprintId !== 'retail_v1' || storefront.enabled !== true) {
+      throw new KernelError('NOT_FOUND', 'This store is not currently available online.', 404);
+    }
+    const branches = Array.isArray(dbk.branchTopology) ? dbk.branchTopology : [];
+    const branchId = requestedBranchId || branches.find((branch) => branch.status === 'ACTIVE')?.branchId;
+    if (!branchId || !branches.some((branch) => branch.branchId === branchId && branch.status === 'ACTIVE')) {
+      throw new KernelError('NOT_FOUND', 'The selected store location is not available.', 404);
+    }
+    const branch = await branchRepository.getBranch(dbkId, branchId);
+    if (!branch || branch.dbkId !== dbkId || branch.status !== 'ACTIVE') {
+      throw new KernelError('NOT_FOUND', 'The selected store location is not available.', 404);
+    }
+    return { dbk, branch, storefront };
+  };
+
+  app.get('/api/public/retail/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const { dbk, branch, storefront } = await getPublishedRetailStore(dbkId, req.query.branchId as string | undefined);
+      const records = await firestoreClient.listCollection<any>(`/tenants/${dbkId}/entities/stock_control/records`);
+      const products = records
+        .filter((record) => record.branchId === branch.branchId && record.status === 'ACTIVE')
+        .filter((record) => record.attributes?.publicVisible !== false && record.attributes?.onlineVisible !== false)
+        .map((record) => {
+          const attributes = record.attributes || {};
+          const onHand = Number(attributes.quantityOnHand || 0);
+          const reserved = Number(attributes.quantityReserved || 0);
+          const unitPrice = Number(attributes.unitPrice);
+          if (!Number.isFinite(unitPrice) || unitPrice < 0) return null;
+          return {
+            id: record.id,
+            skuCode: String(attributes.skuCode || record.primaryIdentifier || ''),
+            name: String(attributes.itemName || record.secondaryIdentifier || record.primaryIdentifier || 'Product'),
+            description: String(attributes.description || ''),
+            category: String(attributes.category || 'General'),
+            unitOfMeasure: String(attributes.unitOfMeasure || 'unit'),
+            unitPriceKes: unitPrice,
+            imageUrl: typeof attributes.imageUrl === 'string' && /^https:\/\//i.test(attributes.imageUrl) ? attributes.imageUrl : null,
+            inStock: Number.isSafeInteger(onHand) && Number.isSafeInteger(reserved) && onHand - reserved > 0,
+          };
+        })
+        .filter(Boolean)
+        .sort((a: any, b: any) => a.name.localeCompare(b.name));
+      return res.json({
+        status: 'SUCCESS',
+        store: {
+          dbkId,
+          name: dbk.displayName || dbk.legalName,
+          description: String(storefront.description || ''),
+          phone: String(storefront.phone || ''),
+          branchId: branch.branchId,
+          branchName: branch.name,
+          location: branch.location || null,
+          pickupEnabled: storefront.pickupEnabled !== false,
+          deliveryEnabled: storefront.deliveryEnabled !== false,
+          deliveryNotice: String(storefront.deliveryNotice || 'Delivery availability is confirmed by the store after checkout.'),
+        },
+        products,
+      });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load this store.' } });
+    }
+  });
+
+  app.post('/api/public/retail/:dbkId/orders', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const ip = req.ip || 'unknown';
+      const now = Date.now();
+      const limit = publicRetailAttempts.get(ip);
+      if (limit && limit.resetAt > now && limit.count >= 8) {
+        return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many checkout attempts. Please wait a minute and try again.' } });
+      }
+      publicRetailAttempts.set(ip, !limit || limit.resetAt <= now ? { count: 1, resetAt: now + 60_000 } : { ...limit, count: limit.count + 1 });
+      if (typeof req.body?.website === 'string' && req.body.website.trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Checkout could not be processed.' } });
+      }
+      const branchId = typeof req.body?.branchId === 'string' ? req.body.branchId : undefined;
+      const { dbk, branch, storefront } = await getPublishedRetailStore(dbkId, branchId);
+      const fulfilmentType = req.body?.fulfilmentType;
+      if (fulfilmentType === 'PICKUP' && storefront.pickupEnabled === false) {
+        throw new KernelError('VALIDATION_ERROR', 'Customer collection is not currently available.', 409);
+      }
+      if (fulfilmentType === 'DELIVERY' && storefront.deliveryEnabled === false) {
+        throw new KernelError('VALIDATION_ERROR', 'Delivery is not currently available.', 409);
+      }
+      const principalId = `public-shopper:${randomUUID()}`;
+      const requestId = `public-order:${randomUUID()}`;
+      const context: SecurityContext = {
+        requestId,
+        correlationId: requestId,
+        timestamp: new Date().toISOString(),
+        principal: {
+          id: principalId,
+          isMaster: false,
+          tenantId: dbkId,
+          branchId: null,
+          roles: ['PUBLIC_SHOPPER'],
+          permissions: ['execute:sales'],
+          authTime: Math.floor(Date.now() / 1000),
+          tokenSource: 'SESSION',
+        },
+        tenantContext: { tenantId: dbkId, name: dbk.displayName || dbk.legalName, blueprintId: dbk.blueprintId, status: 'ACTIVE' },
+        branchContext: { branchId: branch.branchId, name: branch.name, isHeadquarters: branch.isHeadquarters, status: 'ACTIVE' },
+        ipAddress: ip,
+        userAgent: req.headers['user-agent'] || 'TDBK Public Storefront',
+      };
+      const { retailOrderService } = await import('./src/business/sales/retailOrderService');
+      const result = await retailOrderService.createOnlineOrder(context, dbkId, {
+        orderId: `web_${randomUUID().replace(/-/g, '')}`,
+        items: Array.isArray(req.body?.items) ? req.body.items.map((item: any) => ({
+          inventoryRecordId: String(item?.inventoryRecordId || ''),
+          quantity: Number(item?.quantity),
+        })) : [],
+        customerName: String(req.body?.customerName || ''),
+        customerPhone: String(req.body?.customerPhone || ''),
+        fulfilmentType,
+        deliveryAddress: typeof req.body?.deliveryAddress === 'string' ? req.body.deliveryAddress : undefined,
+        deliveryInstructions: typeof req.body?.deliveryInstructions === 'string' ? req.body.deliveryInstructions : undefined,
+        notes: typeof req.body?.notes === 'string' ? req.body.notes : undefined,
+      }, true);
+      return res.status(201).json({ status: 'SUCCESS', order: result, storeName: dbk.displayName || dbk.legalName });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Checkout could not be completed. Please try again.' } });
+    }
+  });
+
+  // Staff-controlled publication switch. Public access is denied unless explicitly enabled.
+  app.get('/api/experience/storefront/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization, targetTenantId: dbkId, ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      await masterAuthority.assertTenantAuthority(context.principal, dbkId, 'READ_STOREFRONT_SETTINGS', context.requestId);
+      const allowedRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'DBK_ADMIN'];
+      if (!context.principal.isMaster && !context.principal.roles.some((role) => allowedRoles.includes(role))) {
+        throw new KernelError('AUTHORIZATION_ERROR', 'Only store management can change storefront publication.', 403, context.requestId);
+      }
+      const dbk = await dbkRegistry.getDbk(context, dbkId);
+      if (!dbk || dbk.blueprintId !== 'retail_v1') throw new KernelError('NOT_FOUND', 'Retail store not found.', 404, context.requestId);
+      const settings = (dbk.metadata?.publicStorefront || {}) as Record<string, unknown>;
+      return res.json({ status: 'SUCCESS', settings: { enabled: settings.enabled === true, pickupEnabled: settings.pickupEnabled !== false, deliveryEnabled: settings.deliveryEnabled !== false, description: String(settings.description || ''), phone: String(settings.phone || ''), deliveryNotice: String(settings.deliveryNotice || '') } });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load storefront settings.' } });
+    }
+  });
+
+  app.put('/api/experience/storefront/:dbkId', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization, targetTenantId: dbkId, ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      await masterAuthority.assertTenantAuthority(context.principal, dbkId, 'UPDATE_STOREFRONT_SETTINGS', context.requestId);
+      const allowedRoles = ['STORE_OWNER', 'SHOP_MANAGER', 'TENANT_ADMIN', 'DBK_ADMIN'];
+      if (!context.principal.isMaster && !context.principal.roles.some((role) => allowedRoles.includes(role))) {
+        throw new KernelError('AUTHORIZATION_ERROR', 'Only store management can change storefront publication.', 403, context.requestId);
+      }
+      if (typeof req.body?.enabled !== 'boolean') throw new KernelError('VALIDATION_ERROR', 'Storefront enabled must be true or false.', 400, context.requestId);
+      const dbk = await dbkRegistry.getDbk(context, dbkId);
+      if (!dbk || dbk.blueprintId !== 'retail_v1') throw new KernelError('NOT_FOUND', 'Retail store not found.', 404, context.requestId);
+      const current = (dbk.metadata?.publicStorefront || {}) as Record<string, unknown>;
+      const updated = {
+        ...dbk,
+        metadata: {
+          ...(dbk.metadata || {}),
+          publicStorefront: {
+            ...current,
+            enabled: req.body.enabled,
+            pickupEnabled: req.body.pickupEnabled !== false,
+            deliveryEnabled: req.body.deliveryEnabled !== false,
+            description: typeof req.body.description === 'string' ? req.body.description.slice(0, 500) : current.description || '',
+            phone: typeof req.body.phone === 'string' ? req.body.phone.slice(0, 30) : current.phone || '',
+            deliveryNotice: typeof req.body.deliveryNotice === 'string' ? req.body.deliveryNotice.slice(0, 300) : current.deliveryNotice || '',
+          },
+        },
+      };
+      await dbkRegistry.saveDbk(context, updated);
+      return res.json({ status: 'SUCCESS', settings: updated.metadata.publicStorefront });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to update storefront settings.' } });
+    }
+  });
+
+  // -------------------------------------------------------------
   // RETAIL ONLINE ORDERS — staff-authorized branch operations
   // -------------------------------------------------------------
   app.get('/api/experience/orders/:dbkId', async (req: Request, res: Response) => {
