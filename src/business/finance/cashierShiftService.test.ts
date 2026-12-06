@@ -109,4 +109,17 @@ describe('CashierShiftService', () => {
     });
     await expect(cashierShiftService.openShift(nonRetail, tenantId, 100)).rejects.toThrow(/only to retail businesses/i);
   });
+  it('returns the committed reconciliation when a close request is retried after a lost response', async () => {
+    const context = makeContext();
+    const opened = await cashierShiftService.openShift(context, tenantId, 1000);
+    const input = { declaredCashKes: 900, cashDropKes: 100, note: 'Evening banking' };
+    const first = await cashierShiftService.closeShift(context, tenantId, input);
+    const retry = await cashierShiftService.closeShift(context, tenantId, input);
+    expect(first).toMatchObject({ shiftId: opened.shiftId, status: 'CLOSED', expectedCashKes: 900, varianceKes: 0, idempotent: false });
+    expect(retry).toMatchObject({ shiftId: opened.shiftId, status: 'CLOSED', expectedCashKes: 900, varianceKes: 0, idempotent: true });
+    await expect(cashierShiftService.closeShift(context, tenantId, {
+      declaredCashKes: 901, cashDropKes: 100, note: 'Evening banking',
+    })).rejects.toThrow(/already been closed with different reconciliation details/i);
+  });
+
 });
