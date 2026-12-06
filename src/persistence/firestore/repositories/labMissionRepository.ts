@@ -4,6 +4,33 @@ import type { LabMission, LabMissionEvidence, LabTaskStatus } from '../../../pla
 const SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const TASK_STATUSES = new Set<LabTaskStatus>(['pending', 'ready', 'in_progress', 'blocked', 'passed', 'failed', 'skipped']);
 
+function validateMissionGraph(mission: LabMission): void {
+  const byId = new Map(mission.tasks.map(task => [task.id, task]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string): void => {
+    if (visiting.has(id)) throw new Error('Mission task dependencies must form an acyclic graph.');
+    if (visited.has(id)) return;
+    const task = byId.get(id);
+    if (!task) throw new Error('Mission dependency references an unknown task.');
+    visiting.add(id);
+    for (const dependency of task.dependsOn || []) {
+      if (!byId.has(dependency)) throw new Error('Mission dependency references an unknown task.');
+      if (dependency === id) throw new Error('Mission task cannot depend on itself.');
+      visit(dependency);
+    }
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const task of mission.tasks) visit(task.id);
+  const evidenceIds = new Set<string>();
+  for (const item of mission.evidence) {
+    if (evidenceIds.has(item.id)) throw new Error('Mission evidence ids must be unique.');
+    evidenceIds.add(item.id);
+    if (!byId.has(item.taskId)) throw new Error('Mission evidence references an unknown task.');
+  }
+}
+
 export class LabMissionRepository {
   private path(id: string): string {
     if (!SAFE_ID.test(id)) throw new Error('Invalid mission id.');
@@ -34,6 +61,7 @@ export class LabMissionRepository {
     if (mission.tasks.some(task => task.actionClass === 'consequential' && !task.approvalRequired)) {
       throw new Error('Consequential mission tasks must require explicit approval.');
     }
+    validateMissionGraph(mission);
     const now = new Date().toISOString();
     const record: LabMission = { ...mission, createdAt: mission.createdAt || now, updatedAt: now, revision: 1 };
     return firestoreClient.runTransaction(async tx => {
