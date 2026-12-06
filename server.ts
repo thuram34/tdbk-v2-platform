@@ -59,6 +59,8 @@ import { agentExecutionRepository } from './src/persistence/firestore/repositori
 import { flowOrchestrator } from './src/platform/flow/flowOrchestrator';
 import { globalIncomeRouter } from './src/platform/globalIncome/globalIncomeRouter';
 import { browserAutomationTool } from './src/platform/agent/tools/browserAutomationTool';
+import { labMissionRepository } from './src/persistence/firestore/repositories/labMissionRepository';
+import type { LabMission } from './src/platform/lab/missionTypes';
 
 async function startServer() {
   // Explicit bootstrap boundary: Seed demo DBKs only in development, preview, or explicit flag
@@ -237,6 +239,66 @@ async function startServer() {
 
   // -------------------------------------------------------------
   // TDBK LAB — GOVERNED BROWSER AUTOMATION
+  // Mission Control is TDBK MASTER-only and persists authoritative state in Firestore.
+  app.get('/api/lab/missions', async (req: Request, res: Response) => {
+    try {
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      masterAuthority.assertMasterAuthority(context.principal, 'LAB_READ_MISSIONS', context.requestId);
+      return res.json({ status: 'SUCCESS', missions: await labMissionRepository.list() });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'LAB_MISSION_ERROR', message: (err as Error).message } });
+    }
+  });
+
+  app.post('/api/lab/missions', async (req: Request, res: Response) => {
+    try {
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      masterAuthority.assertMasterAuthority(context.principal, 'LAB_CREATE_MISSION', context.requestId);
+      const mission = await labMissionRepository.create(req.body as LabMission);
+      return res.status(201).json({ status: 'SUCCESS', mission });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(400).json({ error: { code: 'LAB_MISSION_ERROR', message: (err as Error).message } });
+    }
+  });
+
+  app.patch('/api/lab/missions/:missionId/tasks/:taskId', async (req: Request, res: Response) => {
+    try {
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      masterAuthority.assertMasterAuthority(context.principal, 'LAB_UPDATE_MISSION', context.requestId);
+      const expectedRevision = Number(req.body?.expectedRevision);
+      if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+        return res.status(400).json({ error: { code: 'INVALID_REVISION', message: 'A valid expectedRevision is required.' } });
+      }
+      const mission = await labMissionRepository.updateTask({
+        missionId: req.params.missionId,
+        taskId: req.params.taskId,
+        status: req.body?.status,
+        expectedRevision,
+        evidence: req.body?.evidence,
+      });
+      return res.json({ status: 'SUCCESS', mission });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      const message = (err as Error).message;
+      const status = message.includes('not found') ? 404 : message.includes('conflict') ? 409 : 400;
+      return res.status(status).json({ error: { code: 'LAB_MISSION_ERROR', message } });
+    }
+  });
+
   // Browser tasks are tenant-scoped, flow-audited and delegated to the
   // separately isolated Playwright worker. Mutating interactions are opt-in.
   // -------------------------------------------------------------
