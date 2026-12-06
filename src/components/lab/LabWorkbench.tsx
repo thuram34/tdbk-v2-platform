@@ -51,7 +51,10 @@ function Metric({ label, value, detail, icon: Icon }: { label: string; value: st
 
 export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; onExit: () => void; onSignOut: () => Promise<void> }) {
   const [section, setSection] = useState<LabSection>('overview');
-  const [status, setStatus] = useState<LabStatusResponse | null>(null);\n  const [missions, setMissions] = useState<LabMissionSummary[]>([]);\n  const [missionActionError, setMissionActionError] = useState<string | null>(null);\n  const [creatingMission, setCreatingMission] = useState(false);
+  const [status, setStatus] = useState<LabStatusResponse | null>(null);
+  const [missions, setMissions] = useState<LabMissionSummary[]>([]);
+  const [missionActionError, setMissionActionError] = useState<string | null>(null);
+  const [creatingMission, setCreatingMission] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,7 +64,12 @@ export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; 
     setRefreshing(true);
     setError(null);
     try {
-      const [nextStatus, nextMissions] = await Promise.all([\n        getLabStatus(idToken),\n        getLabMissions(idToken).catch(() => []),\n      ]);\n      setStatus(nextStatus);\n      setMissions(nextMissions);
+      const [nextStatus, nextMissions] = await Promise.all([
+        getLabStatus(idToken),
+        getLabMissions(idToken).catch(() => []),
+      ]);
+      setStatus(nextStatus);
+      setMissions(nextMissions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to retrieve LAB status.');
     } finally {
