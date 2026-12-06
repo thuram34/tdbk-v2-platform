@@ -184,7 +184,7 @@ export const INITIAL_CAPABILITY_CATALOG: CapabilityDefinition[] = [
     supportedBlueprints: ['HARDWARE', 'RETAIL', 'ELECTRONICS', 'BEAUTY', 'LOGISTICS'],
     dependencies: ['inventory_foundation', 'finance_ledger_core', 'stock_control'],
     requiredPermissions: ['execute:sales'],
-    requiredRoles: ['CASHIER', 'SALES_AGENT', 'SHOP_MANAGER', 'STORE_OWNER', 'TENANT_ADMIN', 'DBK_ADMIN'],
+    requiredRoles: ['CASHIER', 'SALES_AGENT', 'SHOP_MANAGER', 'STORE_OWNER', 'TENANT_ADMIN', 'DBK_ADMIN', 'PUBLIC_SHOPPER'],
     entitlementRequirements: { minimumTier: 'FREE' },
     configurationSchema: { requiresConfiguration: false },
     implementationStatus: 'SPECIFIED',
