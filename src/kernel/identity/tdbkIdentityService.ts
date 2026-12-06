@@ -111,6 +111,9 @@ export class TdbkIdentityService {
     const roles = request.roles || [];
     const requestedPermissions = request.permissions || [];
 
+    if (!isMaster && roles.some((role) => !Object.prototype.hasOwnProperty.call(ROLE_DEFAULT_PERMISSIONS, role))) {
+      throw new AuthorizationError('Security Violation: Unsupported tenant role requested during identity provisioning', requestId);
+    }
     if (!isMaster && requestedPermissions.includes('*')) {
       throw new AuthorizationError('Security Violation: Wildcard permissions may only be granted by TDBK MASTER ADMIN', requestId);
     }
@@ -157,7 +160,7 @@ export class TdbkIdentityService {
       permissions,
       tenantId: request.tenantId ?? null,
       branchId: request.branchId ?? null,
-      isMaster: Boolean(request.isMaster),
+      isMaster: Boolean(request.isMaster || roles.includes('TDBK_MASTER_ADMIN')),
       disabled: false,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -702,7 +705,7 @@ export class TdbkIdentityService {
       if (!isMaster && !isBusinessOwner && !principal.permissions?.includes('STAFF_MANAGE')) {
         throw new AuthorizationError('Security Violation: STAFF_MANAGE permission is required to revoke tenant roles', requestId);
       }
-      if (!isMaster && request.role && PROTECTED_TENANT_ROLES.has(request.role)) {
+      if (!isMaster && (existing.roles.some((role) => PROTECTED_TENANT_ROLES.has(role)) || (request.role && PROTECTED_TENANT_ROLES.has(request.role)))) {
         throw new AuthorizationError('Security Violation: Only the portfolio Business Owner or TDBK MASTER ADMIN may revoke privileged tenant roles', requestId);
       }
     } else if (!masterAuthority.isMasterAdmin(principal)) {
