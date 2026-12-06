@@ -45,6 +45,8 @@ export function PublicRetailStorefront({ dbkId }: { dbkId: string }) {
   const [fulfilmentType, setFulfilmentType] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryInstructions, setDeliveryInstructions] = useState('');
+  const [website, setWebsite] = useState('');
+  const [checkoutAttemptId, setCheckoutAttemptId] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
     document.title = 'Shop Online';
@@ -100,8 +102,9 @@ export function PublicRetailStorefront({ dbkId }: { dbkId: string }) {
     try {
       const response = await fetch(`/api/public/retail/${encodeURIComponent(dbkId)}/orders`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': checkoutAttemptId },
         body: JSON.stringify({
+          website,
           branchId: store.branchId,
           items: cartLines.map((line) => ({ inventoryRecordId: line.product.id, quantity: line.quantity })),
           customerName, customerPhone, fulfilmentType,
@@ -112,6 +115,7 @@ export function PublicRetailStorefront({ dbkId }: { dbkId: string }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error?.message || 'Your order could not be submitted.');
       setSuccess({ orderId: data.order.orderId, total: data.order.totalAmountKes });
+      setCheckoutAttemptId(crypto.randomUUID());
       setCart({});
       setCheckoutOpen(false);
     } catch (err) {
@@ -171,6 +175,7 @@ export function PublicRetailStorefront({ dbkId }: { dbkId: string }) {
           <div className="space-y-3">{cartLines.map((line) => <div key={line.product.id} className="flex items-center gap-3"><div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-neutral-100">{line.product.imageUrl ? <img src={line.product.imageUrl} alt="" className="h-full w-full object-cover" /> : <ShoppingBag className="h-5 w-5 text-neutral-300" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{line.product.name}</p><p className="text-xs text-neutral-500">{line.quantity} × {kes(line.product.unitPriceKes)}</p></div><strong className="text-sm">{kes(line.quantity * line.product.unitPriceKes)}</strong><button onClick={() => changeQuantity(line.product,-line.quantity)} className="p-1 text-neutral-400"><X className="h-4 w-4" /></button></div>)}</div>
           <div className="border-t border-neutral-200 pt-4"><div className="flex justify-between text-sm"><span className="text-neutral-500">Order total</span><strong className="text-lg">{kes(total)}</strong></div><p className="mt-1 text-xs text-neutral-500">Final availability is checked when you place the order.</p></div>
           <form id="retail-public-checkout" onSubmit={submitOrder} className="space-y-4">
+            <label className="hidden" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
             <h3 className="text-sm font-black">Your details</h3>
             <label className="block text-xs font-semibold text-neutral-700">Full name<input required maxLength={120} value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="mt-1.5 w-full rounded-xl border border-neutral-200 px-3 py-3 text-sm outline-none focus:border-emerald-700" /></label>
             <label className="block text-xs font-semibold text-neutral-700">Mobile number<input required type="tel" maxLength={20} placeholder="+2547…" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="mt-1.5 w-full rounded-xl border border-neutral-200 px-3 py-3 text-sm outline-none focus:border-emerald-700" /></label>
