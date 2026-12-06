@@ -1337,6 +1337,47 @@ async function startServer() {
     }
   });
   // -------------------------------------------------------------
+  // RETAIL FINANCE — branch-scoped expense ledger
+  // -------------------------------------------------------------
+  app.get('/api/experience/finance/:dbkId/expenses', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.query.branchId as string | undefined,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { retailExpenseService } = await import('./src/business/finance/retailExpenseService');
+      const records = await retailExpenseService.list(context, dbkId);
+      return res.json({ status: 'SUCCESS', records });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to load branch expenses.' } });
+    }
+  });
+
+  app.post('/api/experience/finance/:dbkId/expenses', async (req: Request, res: Response) => {
+    try {
+      const { dbkId } = req.params;
+      const context = await securityContextFactory.createSecurityContext({
+        authHeader: req.headers.authorization,
+        targetTenantId: dbkId,
+        targetBranchId: req.body?.branchId,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      const { retailExpenseService } = await import('./src/business/finance/retailExpenseService');
+      const expense = await retailExpenseService.create(context, dbkId, req.body || {});
+      return res.status(201).json({ status: 'SUCCESS', expense });
+    } catch (err) {
+      if (err instanceof KernelError) return res.status(err.statusCode).json(err.toJSON());
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unable to record branch expense.' } });
+    }
+  });
+
+  // -------------------------------------------------------------
   // RETAIL CASHIER SHIFTS — branch-scoped till opening and close-out
   // -------------------------------------------------------------
   app.get('/api/experience/till/:dbkId/active', async (req: Request, res: Response) => {
