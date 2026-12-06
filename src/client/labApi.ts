@@ -55,3 +55,32 @@ export async function getLabMissions(idToken: string): Promise<LabMissionSummary
   }
   return Array.isArray(data?.missions) ? data.missions as LabMissionSummary[] : [];
 }
+
+export interface CreateLabMissionInput {
+  schemaVersion: 1;
+  id: string;
+  title: string;
+  objective: string;
+  status: 'planned' | 'active';
+  createdAt: string;
+  repository: { fullName: string; baseBranch: string; workingBranch: string };
+  tasks: Array<{
+    id: string; title: string; objective: string; status: string; dependsOn: string[];
+    actionClass: 'read_only' | 'reversible_change' | 'consequential';
+    approvalRequired: boolean; acceptanceCriteria: string[];
+  }>;
+  evidence: Array<{ id: string; taskId: string; kind: 'operator_note'; capturedAt: string; source: string; summary: string; verified: boolean }>;
+}
+
+export async function createLabMission(idToken: string, mission: CreateLabMissionInput): Promise<LabMissionSummary> {
+  const response = await fetch('/api/lab/missions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + idToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(mission),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message || 'LAB mission creation failed (' + response.status + ').');
+  }
+  return data.mission as LabMissionSummary;
+}
