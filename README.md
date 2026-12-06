@@ -82,4 +82,4 @@ The retail blueprint can be opened through a dedicated application entry at `/su
 - The standalone navigation exposes only retail operations: overview, barcode POS, inventory, stock movements, suppliers and authorized settings.
 - Vercel rewrites the standalone entry to the Vite SPA document; the Express production server already serves the SPA fallback for application paths.
 
-The standalone entry does not claim to provide live Daraja, eTIMS, offline sync, cashier shift reconciliation or production readiness until those integrations and acceptance tests are completed.
+The standalone entry now includes branch-scoped cashier shift opening/closing and cash drawer variance reconciliation. Live Daraja, eTIMS and offline sync remain separate integrations; release acceptance is tracked in the supermarket implementation plan.
