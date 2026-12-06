@@ -114,6 +114,9 @@ export class TdbkIdentityService {
     const roles = request.roles || [];
     const requestedPermissions = request.permissions || [];
 
+    if (request.isMaster && !roles.includes('TDBK_MASTER_ADMIN')) {
+      throw new AuthorizationError('Security Violation: isMaster identities must carry the canonical TDBK_MASTER_ADMIN role', requestId);
+    }
     if (!isMaster && roles.some((role) => !Object.prototype.hasOwnProperty.call(ROLE_DEFAULT_PERMISSIONS, role))) {
       throw new AuthorizationError('Security Violation: Unsupported tenant role requested during identity provisioning', requestId);
     }
@@ -147,7 +150,7 @@ export class TdbkIdentityService {
 
     const now = new Date().toISOString();
     const permissions = isMaster
-      ? requestedPermissions
+      ? (requestedPermissions.length > 0 ? requestedPermissions : (roles.includes('TDBK_MASTER_ADMIN') ? ['*'] : []))
       : Array.from(new Set([...permissionsForRoles(roles), ...requestedPermissions]));
 
     // Default permissions based on roles if none provided
@@ -597,6 +600,9 @@ export class TdbkIdentityService {
 
     const isMaster = masterAuthority.isMasterAdmin(principal);
     const isBusinessOwner = masterAuthority.isBusinessOwner(principal);
+    if (['TDBK_MASTER_ADMIN', 'SYSTEM_ADMIN', 'BUSINESS_OWNER'].includes(request.role)) {
+      throw new AuthorizationError('Security Violation: Protected platform and portfolio roles must use their dedicated master-authority operation', requestId);
+    }
     if (!Object.prototype.hasOwnProperty.call(ROLE_DEFAULT_PERMISSIONS, request.role)) {
       throw new AuthorizationError(`Security Violation: Unsupported tenant role '${request.role}'`, requestId);
     }
