@@ -173,7 +173,7 @@ export class CashierShiftService {
       };
       await transaction.set(activePath, closed);
       await transaction.set(recordPath, updatedRecord);
-      return { ...closed, declaredCashKes, expectedCashKes, varianceKes, closeNote: note || null };
+      return { ...closed, cashDropKes, declaredCashKes, expectedCashKes, varianceKes, closeNote: note || null };
     });
   }
 }
