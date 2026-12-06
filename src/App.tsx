@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { SupermarketApp } from './components/SupermarketApp';
+import { PublicRetailStorefront } from './components/experience/PublicRetailStorefront';
 import { CircleAlert } from 'lucide-react';
 import { DbkApp } from './components/experience/DbkApp';
 import { OwnerCommandCenter } from './components/master/OwnerCommandCenter';
@@ -236,6 +237,10 @@ function TdbkApp() {
 
 
 export default function App() {
+  if (typeof window !== 'undefined') {
+    const shopMatch = window.location.pathname.match(/^\/shop\/([A-Za-z0-9_-]{3,120})\/?$/);
+    if (shopMatch) return <PublicRetailStorefront dbkId={shopMatch[1]} />;
+  }
   if (typeof window !== 'undefined' && (window.location.pathname === '/supermarket' || window.location.pathname === '/supermarket/')) {
     return <SupermarketApp />;
   }
