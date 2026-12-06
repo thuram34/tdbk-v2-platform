@@ -102,9 +102,12 @@ async function authorize(context: SecurityContext, tenantId: string, branchId: s
 }
 
 export class RetailOrderService {
-  async createOnlineOrder(context: SecurityContext, dbkId: string, input: CreateRetailOrderInput): Promise<RetailOrderResult> {
+  async createOnlineOrder(context: SecurityContext, dbkId: string, input: CreateRetailOrderInput, publicSubmission = false): Promise<RetailOrderResult> {
     const { tenantId, branchId } = assertBranchContext(context, dbkId);
     validateOrderInput(input, context.requestId);
+    if (publicSubmission && !context.principal.roles.includes('PUBLIC_SHOPPER')) {
+      throw new KernelError('AUTHORIZATION_ERROR', 'Public order submission requires a public shopper context.', 403, context.requestId);
+    }
     await authorize(context, tenantId, branchId, 'CREATE_ONLINE_ORDER');
     await this.expireStaleOrders(context, dbkId);
 
@@ -138,6 +141,9 @@ export class RetailOrderService {
         const record = asRecord(raw);
         if (record.branchId !== branchId || record.status !== 'ACTIVE') throw new KernelError('AUTHORIZATION_ERROR', 'A selected product is not active in this branch.', 403, context.requestId);
         const attributes = record.attributes ?? {};
+        if (publicSubmission && (attributes.publicVisible === false || attributes.onlineVisible === false)) {
+          throw new KernelError('NOT_FOUND', 'One of the selected products is not available for online ordering.', 404, context.requestId);
+        }
         const onHand = Number(attributes.quantityOnHand);
         const reserved = Number(attributes.quantityReserved ?? 0);
         const unitPrice = Number(attributes.unitPrice);
