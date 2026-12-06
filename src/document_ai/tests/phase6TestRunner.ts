@@ -941,6 +941,42 @@ export async function runPhase6TestSuite(): Promise<Phase6TestSummary> {
     if (!threw) throw new Error('AI agent was allowed to self-approve proposal');
   });
 
+  await runTest('P6_TEST_51', 'Branch-scoped users cannot list or retrieve another branch AI proposals', async () => {
+    const hqProposal = await aiCommandBoundary.createPersistentProposal(schoolAdminCtx, {
+      tenantId: schoolDbkId,
+      branchId: 'tenant_school_01_hq',
+      proposalType: 'PROPOSE_ADMIT_STUDENT',
+      suggestedPayload: { admissionNumber: 'ADM-BRANCH-SCOPE', studentName: 'Branch Scope Test' },
+      confidence: 0.9,
+      summary: 'Branch scope authorization regression',
+    });
+
+    let listDenied = false;
+    try {
+      await aiCommandBoundary.listPersistentProposals(
+        schoolWestlandsCtx,
+        schoolDbkId,
+        undefined,
+        'tenant_school_01_hq'
+      );
+    } catch (error: any) {
+      listDenied = error?.code === 'AUTHORIZATION_ERROR';
+    }
+    if (!listDenied) {
+      throw new Error('Branch-scoped user listed AI proposals from another branch');
+    }
+
+    let getDenied = false;
+    try {
+      await aiCommandBoundary.getPersistentProposal(schoolWestlandsCtx, schoolDbkId, hqProposal.proposalId);
+    } catch (error: any) {
+      getDenied = error?.code === 'AUTHORIZATION_ERROR';
+    }
+    if (!getDenied) {
+      throw new Error('Branch-scoped user retrieved an AI proposal from another branch');
+    }
+  });
+
   await runTest('P6_TEST_50', 'Document-to-workflow proposal preserves correlation ID', async () => {
     const doc = await documentIngestionService.ingestDocument(schoolAdminCtx, {
       tenantId: schoolDbkId,
