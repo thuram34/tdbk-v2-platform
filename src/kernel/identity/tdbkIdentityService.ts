@@ -146,6 +146,9 @@ export class TdbkIdentityService {
     if (existing && (existing.isMaster || existing.roles.includes('TDBK_MASTER_ADMIN') || existing.roles.includes('BUSINESS_OWNER')) && !isMaster) {
       throw new AuthorizationError('Security Violation: Protected identity cannot be overwritten by a tenant administrator', requestId);
     }
+    if (existing && !isMaster) {
+      throw new AuthorizationError('Security Violation: Identity already exists; use the dedicated role-assignment operation instead of reprovisioning it', requestId);
+    }
 
     const now = new Date().toISOString();
     const permissions = isMaster
