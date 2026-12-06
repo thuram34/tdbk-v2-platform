@@ -45,6 +45,15 @@ describe('LabMissionRepository', () => {
       .rejects.toThrow('revision conflict');
   });
 
+  it('rejects unknown dependencies and cyclic task graphs', async () => {
+    const unknown = manifest();
+    unknown.tasks[1].dependsOn = ['missing-task'];
+    await expect(repository.create(unknown)).rejects.toThrow('unknown task');
+    const cyclic = manifest();
+    cyclic.tasks[0].dependsOn = ['release'];
+    await expect(repository.create(cyclic)).rejects.toThrow('acyclic graph');
+  });
+
   it('rejects unsafe mission ids and consequential tasks without approval', async () => {
     await expect(repository.get('../escape')).rejects.toThrow('Invalid mission id');
     const invalid = manifest();
