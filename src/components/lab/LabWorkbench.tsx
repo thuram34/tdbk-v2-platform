@@ -5,7 +5,7 @@ import {
   HardDrive, LockKeyhole, MonitorCheck, RefreshCw, Rocket,
   ShieldCheck, Terminal, Workflow,
 } from 'lucide-react';
-import { getLabStatus, type LabStatusResponse } from '../../client/labApi';
+import { getLabStatus, getLabMissions, type LabStatusResponse, type LabMissionSummary } from '../../client/labApi';
 
 type LabSection = 'overview' | 'projects' | 'build' | 'browser' | 'security' | 'operations' | 'agents';
 
@@ -23,7 +23,7 @@ const project = {
   id: 'tdbk-v2-platform',
   name: 'TDBK V2 Platform',
   repository: 'https://github.com/thuram34/tdbk-v2-platform',
-  branch: 'feat/tdbk-browser-lab-v1',
+  branch: 'feat/tdbk-lab-unified-v1',
   state: 'ACTIVE',
   stack: ['React', 'TypeScript', 'Express', 'Firebase', 'Vitest', 'Playwright'],
 };
@@ -51,7 +51,7 @@ function Metric({ label, value, detail, icon: Icon }: { label: string; value: st
 
 export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; onExit: () => void; onSignOut: () => Promise<void> }) {
   const [section, setSection] = useState<LabSection>('overview');
-  const [status, setStatus] = useState<LabStatusResponse | null>(null);
+  const [status, setStatus] = useState<LabStatusResponse | null>(null);\n  const [missions, setMissions] = useState<LabMissionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,7 +61,7 @@ export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; 
     setRefreshing(true);
     setError(null);
     try {
-      setStatus(await getLabStatus(idToken));
+      const [nextStatus, nextMissions] = await Promise.all([\n        getLabStatus(idToken),\n        getLabMissions(idToken).catch(() => []),\n      ]);\n      setStatus(nextStatus);\n      setMissions(nextMissions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to retrieve LAB status.');
     } finally {
@@ -144,6 +144,7 @@ export function LabWorkbench({ idToken, onExit, onSignOut }: { idToken: string; 
               <Metric label="Runtime" value={status?.platform.nodeVersion || '—'} detail={status?.platform.environment || 'Environment unknown'} icon={Code2} />
               <Metric label="Platform health" value={healthLabel} detail="Server health snapshot" icon={Activity} />
             </div>
+            <section className="mt-8 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.035] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold text-white">Mission Control</h2><p className="mt-1 text-xs text-slate-500">Durable engineering objectives, task progress and verified evidence</p></div><span className="text-xs text-slate-400">{missions.length} recorded mission(s)</span></div>{missions.length === 0 ? <p className="mt-4 text-xs leading-5 text-slate-500">No missions have been recorded yet. Mission records are stored in Firestore and are visible only to TDBK MASTER.</p> : <div className="mt-4 space-y-3">{missions.map(mission => { const passed = mission.tasks.filter(task => task.status === 'passed').length; const total = mission.tasks.length; return <div key={mission.id} className="rounded-xl border border-white/10 bg-black/15 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-white">{mission.title}</p><p className="mt-1 text-[10px] text-slate-500">{mission.id} · revision {mission.revision}</p></div><StatePill state={mission.status.toUpperCase()} /></div><p className="mt-2 text-xs leading-5 text-slate-400">{mission.objective}</p><div className="mt-3 flex items-center justify-between text-[10px] text-slate-500"><span>{passed}/{total} tasks passed</span><span>{mission.evidence.filter(item => item.verified).length} verified evidence item(s)</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-cyan-300" style={{ width: total ? (passed / total * 100) + '%' : '0%' }} /></div></div>; })}</div>}</section>
             <section className="mt-8"><div className="mb-4 flex items-end justify-between"><div><h2 className="text-base font-semibold text-white">LAB capability map</h2><p className="mt-1 text-xs text-slate-500">Current implementation state, not aspirational status</p></div><span className="text-[10px] text-slate-500">M0 foundation</span></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{capabilityCards.map(item => { const Icon = item.icon; const state = status?.capabilities[item.key] || 'PLANNED'; return <div key={item.key} className="rounded-2xl border border-white/10 bg-white/[0.025] p-4"><div className="flex items-start justify-between"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 text-cyan-200"><Icon className="h-4 w-4" /></div><StatePill state={state} /></div><h3 className="mt-4 text-sm font-semibold text-white">{item.label}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{item.description}</p></div>; })}</div></section>
             <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.025] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><GitBranch className="h-4 w-4 text-cyan-300" /> Current canonical project</div><div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-sm font-semibold text-white">{project.name}</p><p className="mt-1 text-xs text-slate-500">{project.repository}</p></div><a href="https://github.com/thuram34/tdbk-v2-platform/pull/661" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-200 hover:text-white">Open implementation PR <ExternalLink className="h-3.5 w-3.5" /></a></div></section>
           </>}
