@@ -13,18 +13,11 @@ This is a customer-facing business experience powered by TDBK, not a duplicated 
 - Barcode/SKU POS, cash and verified electronic payments.
 - Product catalogue, pricing and branch stock.
 - Supplier directory and stock receiving.
-- Online order queue, pick/pack workflow and substitutions.
-- Dispatch and delivery status.
 - Customer lookup, receipts, returns and refunds (only after their controls are implemented).
 - Role-scoped access for owner, manager, cashier, stock clerk, procurement, picker and delivery operator.
 
 ### Customer storefront
-- Public business-branded catalogue for the active branch/service area.
-- Search, categories, product details, availability and clear prices.
-- Cart and checkout with customer contact and delivery/pickup choice.
-- Order confirmation and status tracking.
-- WhatsApp notifications/assisted ordering as an additional channel, not a separate order ledger.
-- Mobile-first, low-bandwidth design; installable PWA where supported.
+Online ordering, customer storefront, cart, fulfilment and delivery remain part of the shared retail architecture, but are deferred from the first physical-store release.
 
 ### Shared transaction and inventory rules
 1. Firestore/server-side services are authoritative; the browser never decides stock availability or payment success.
@@ -44,13 +37,7 @@ This is a customer-facing business experience powered by TDBK, not a duplicated 
 - Staff access and role permissions.
 - Product setup, barcode POS, cash checkout, receipt and stock receiving.
 - Cashier shift opening/closing, cash expense capture and cash drawer variance reconciliation.
-- Public storefront for that same branch.
-- Cart, checkout, order creation, order status and customer contact details.
-- Atomic stock reservation shared with POS.
-- Staff order queue with accept, pick, pack, ready and dispatch transitions.
-- Delivery address/instructions and manual dispatch assignment.
-- Cash-on-delivery or pay-on-pickup only if the business explicitly enables it; M-Pesa online payment only after verified callback integration.
-- Basic daily reporting separating in-store sales, online orders, paid sales, pending payments and fulfilment status.
+- Basic daily reporting for physical sales, payment classifications, expenses, cashier shifts and cash reconciliation.
 
 ### Not a release claim until verified
 - Live Daraja STK Push and signed/verified callback handling.
@@ -81,21 +68,15 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 
 1. Baseline and runtime unblock: reconcile current PR/CI, Firebase Auth deployment configuration, real retail DBK provisioning and branch assignment. Do not use demo tenant IDs for a customer.
 2. Harden physical store: verify POS, stock ledger, receiving, roles, receipt and the cashier shift / cash reconciliation workflow; fix gaps found by tests.
-3. Shared order/inventory engine: define order lifecycle, stock reservation/expiry, idempotency and concurrency tests against POS.
-4. Customer storefront: mobile-first catalogue, cart, checkout, customer order history/status.
-5. Store fulfilment: staff queue, pick/pack, substitutions with customer consent, dispatch and delivery confirmation.
-6. Payments and compliance: integrate Daraja in a sandbox first, verify callbacks and reconciliation; assess eTIMS requirements before claiming compliant receipts.
-7. Pilot acceptance: test with real barcode scanner, receipt printer, cashier workflow, customer phones and actual branch stock. Verify audit trail and operational recovery.
-8. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
-9. Branch expansion: add branches through TDBK provisioning and branch permissions; do not fork the supermarket code or data model.
+3. Verify payment classification and reconciliation. Cash is the initial accepted tender; M-Pesa is paid only after verified Daraja callback. Card and bank transfer remain recorded as pending until reconciled.
+4. Pilot acceptance: test with real barcode scanner, receipt printer, cashier workflow and actual branch stock. Verify audit trail and operational recovery.
+5. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
+6. Add the online storefront, shared stock reservations and fulfilment workflow as the next release without creating a second inventory ledger.
+7. Branch expansion: add branches through TDBK provisioning and branch permissions; do not fork the supermarket code or data model.
 
 ## Acceptance scenarios
 
 - Two cashiers cannot sell the same final unit concurrently.
-- A customer cannot reserve stock already sold at the till.
-- A POS sale cannot consume stock reserved for an unexpired online order.
-- Duplicate checkout requests create one order and one reservation.
-- An expired/cancelled order releases its reservation once, without increasing stock twice.
 - An unverified M-Pesa attempt remains pending and does not mark the order paid.
 - A verified callback is idempotent and reconciles the correct order and amount.
 - A cashier cannot see supplier costs, margins or another branch's stock.
@@ -108,8 +89,8 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 
 The existing supermarket PR already contains the dedicated staff entry, retail DBK reuse, branch-aware POS/inventory/supplier/sales views, stock movement ledger, server-side sale stock deductions and payment-pending safeguards. The current implementation now includes branch-scoped cashier shift opening/closing, atomic cash-sale accumulation, branch expense capture, cash-expense deductions and drawer variance reconciliation. Live Daraja, eTIMS, offline sync, full procurement, refunds and physical hardware acceptance remain separate work items.
 
-The deployed TDBK login previously reported Firebase Authentication was not configured. The exact Vercel environment variable and deployment scope were not verified. This runtime blocker must be diagnosed before preview acceptance. No production deployment or merge is authorized by this plan.
+The application is built as a single Node service: Cloud Run serves the React application and authenticated API, while Google Cloud Firestore remains the authoritative persistence layer. `cloudbuild.yaml` builds the container, pushes it to Artifact Registry, and deploys Cloud Run in `africa-south1`. The build requires the six `VITE_FIREBASE_*` Secret Manager entries; the runtime service account `tdbk-runtime` requires Firestore access. Firebase Authentication must have the production sign-in provider enabled and authorized domains configured. These cloud resources and values still require live-project verification. No production deployment or merge is authorized by this plan.
 
 ## Definition of done for the first branch
 
-A real branch can open and trade physically, accept online orders against the same available stock, fulfil deliveries, reconcile payments and trace every stock/order event. The owner can see a reliable daily position. A customer can place and track an order on a phone. All critical acceptance scenarios pass, and production deployment is separately approved.
+A real branch can open and trade physically, receive stock, process sales, issue receipts, record expenses, close cashier shifts, reconcile cash and trace every stock movement. The owner can see a reliable daily position. All critical physical-store acceptance scenarios pass, and production deployment is separately approved. Online ordering is a subsequent release.
