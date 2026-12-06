@@ -67,12 +67,23 @@ export class RetailExpenseService {
       fail('Expense description must contain 3-240 characters.', context.requestId);
     }
     const receiptReference = typeof input.receiptReference === 'string' ? input.receiptReference.trim().slice(0, 120) : '';
-    const expenseId = `expense_${randomUUID().replace(/-/g, '')}`;
+    const expenseId = String(input.expenseId || '');
+    if (!/^expense_[A-Za-z0-9_-]{12,120}$/.test(expenseId)) {
+      fail('A valid expense idempotency key is required.', context.requestId);
+    }
+    const requestFingerprint = JSON.stringify({ amount, category, paymentMethod, description, receiptReference });
     const now = new Date().toISOString();
     const expensePath = `/tenants/${tenantId}/entities/retail_expenses/records/${expenseId}`;
     const activeShiftPath = `/tenants/${tenantId}/cashier_shift_sessions/${branchId}_${context.principal.id}`;
 
     return firestoreClient.runTransaction(async (transaction) => {
+      const existing = await transaction.get<ExperienceEntityRecord>(expensePath);
+      if (existing) {
+        if (existing.attributes?.requestFingerprint !== requestFingerprint) {
+          throw new KernelError('CONFLICT', 'This expense ID has already been used with different details.', 409, context.requestId);
+        }
+        return { ...existing, idempotent: true };
+      }
       let activeShift: Record<string, unknown> | null = null;
       if (paymentMethod === 'CASH') {
         const active = await transaction.get<Record<string, unknown>>(activeShiftPath);
@@ -97,6 +108,7 @@ export class RetailExpenseService {
           receiptReference: receiptReference || null,
           recordedBy: context.principal.id,
           recordedAt: now,
+          requestFingerprint,
         },
         createdAt: now,
         updatedAt: now,
@@ -110,7 +122,7 @@ export class RetailExpenseService {
           updatedAt: now,
         });
       }
-      return record;
+      return { ...record, idempotent: false };
     });
   }
 }
