@@ -1,4 +1,5 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { CheckCircle2, LoaderCircle, MapPin, Minus, Plus, Search, ShoppingBag, Store, Truck, X } from 'lucide-react';
 
 type StoreProduct = {
