@@ -44,9 +44,7 @@ export class MasterAuthorityService {
    */
   public isOwnerPortfolio(principal?: Principal | null): boolean {
     if (!principal) return false;
-    const isMaster = principal.isMaster === true || String(principal.isMaster) === 'true';
-    const roles = Array.isArray(principal.roles) ? principal.roles : [];
-    return roles.includes('BUSINESS_OWNER') || roles.includes('OWNER_OPERATOR') || roles.includes('TDBK_MASTER_ADMIN') || isMaster;
+    return this.isBusinessOwner(principal) || this.isOwnerOperator(principal) || this.isMasterAdmin(principal);
   }
 
   /**

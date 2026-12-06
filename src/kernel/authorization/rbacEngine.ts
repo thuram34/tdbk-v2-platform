@@ -199,7 +199,7 @@ export class RBACEngineService {
 
   public hasPermission(principal?: Principal | null, permission?: string): boolean {
     if (!principal) return false;
-    if (masterAuthority.isMasterAdmin(principal) || principal.isMaster) return true;
+    if (masterAuthority.isMasterAdmin(principal)) return true;
     if (principal.permissions?.includes('*')) return true;
     return permission ? (principal.permissions?.includes(permission) || false) : false;
   }

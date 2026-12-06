@@ -7,6 +7,7 @@
 import { Blueprint, BusinessDNA, BusinessIdentity, ValidationResult } from './types';
 import { SecurityContext } from '../kernel/types';
 import { blueprintRegistry } from './registry';
+import { masterAuthority } from '../kernel/master/masterAuthority';
 
 export class BlueprintValidator {
   /**
@@ -127,7 +128,7 @@ export class BlueprintValidator {
     const { principal } = securityContext;
 
     // Master Admins or Business Owners possess portfolio/platform-wide administrative authority
-    if (principal.isMaster || (principal.roles || []).includes('BUSINESS_OWNER') || (principal.roles || []).includes('TDBK_MASTER_ADMIN')) {
+    if (masterAuthority.isMasterAdmin(principal) || (principal.roles || []).includes('BUSINESS_OWNER')) {
       return;
     }
 

@@ -27,10 +27,8 @@ import { entityEngine } from '../../experience/entity/entityEngine';
 import { eventBus } from '../../orchestration/events/eventBus';
 import { branchManager } from '../../platform/branch/branchManager';
 import { aiProposalRepository } from '../../persistence/firestore/repositories/aiProposalRepository';
-import { ledgerService } from '../../finance/ledgerService';
 import { financialTransactionService } from '../../finance/transactionService';
 import { receiptService } from '../../finance/receiptService';
-import { reconciliationService } from '../../finance/reconciliationService';
 import type { OutboxRecord } from '../../persistence/types';
 
 export class AiCommandBoundary {
@@ -257,6 +255,14 @@ export class AiCommandBoundary {
     if (proposal && proposal.tenantId !== tenantId) {
       throw new KernelError('FORBIDDEN_OPERATION' as any, 'AI proposal tenant boundary violation', 403, ctx.requestId);
     }
+    if (
+      proposal &&
+      !masterAuthority.isMasterAdmin(ctx.principal) &&
+      ctx.principal.branchId &&
+      proposal.branchId !== ctx.principal.branchId
+    ) {
+      throw new KernelError('AUTHORIZATION_ERROR', 'AI proposal branch access denied', 403, ctx.requestId);
+    }
     return proposal;
   }
 
@@ -267,7 +273,12 @@ export class AiCommandBoundary {
     branchId?: string
   ): Promise<AiProposedAction[]> {
     await masterAuthority.assertTenantAuthority(ctx.principal, tenantId, 'LIST_AI_PROPOSALS', ctx.requestId);
-    const proposals = await aiProposalRepository.listProposals(tenantId, branchId);
+    const isMaster = masterAuthority.isMasterAdmin(ctx.principal);
+    if (!isMaster && ctx.principal.branchId && branchId && branchId !== ctx.principal.branchId) {
+      throw new KernelError('AUTHORIZATION_ERROR', 'Cannot list AI proposals for another branch', 403, ctx.requestId);
+    }
+    const effectiveBranchId = isMaster ? branchId : (ctx.principal.branchId || branchId);
+    const proposals = await aiProposalRepository.listProposals(tenantId, effectiveBranchId);
     return status ? proposals.filter((proposal) => proposal.status === status) : proposals;
   }
 
@@ -370,6 +381,32 @@ export class AiCommandBoundary {
     const finalPayload = adjustedPayload || proposal.suggestedPayload;
     let executedRecordId: string | null = null;
 
+    // Perform all caller authorization checks before reserving the proposal.
+    // A failed authorization must never leave a proposal stranded in EXECUTING.
+    switch (proposal.proposalType) {
+      case 'PROPOSE_ADMIT_STUDENT':
+        if (!rbacEngine.hasPermission(ctx.principal, 'school:write')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Permission school:write required', 403, ctx.requestId);
+        }
+        break;
+      case 'PROPOSE_BOOK_WAYBILL':
+        if (!rbacEngine.hasPermission(ctx.principal, 'waybill:write')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Permission waybill:write required', 403, ctx.requestId);
+        }
+        break;
+      case 'PROPOSE_RECORD_PAYMENT':
+        if (!rbacEngine.hasPermission(ctx.principal, 'finance:receive')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Permission finance:receive required', 403, ctx.requestId);
+        }
+        break;
+      case 'PROPOSE_RECONCILE_TRANSACTION':
+        if (!rbacEngine.hasPermission(ctx.principal, 'mpesa:reconcile')) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'Permission mpesa:reconcile required', 403, ctx.requestId);
+        }
+        break;
+      }
+
+
     // Atomically reserve the proposal before executing any authoritative command.
     // This is the concurrency boundary: only the reviewer who wins PENDING_REVIEW -> EXECUTING
     // may perform the command. If execution fails, the catch below can safely finalize EXECUTING -> FAILED.
@@ -382,31 +419,6 @@ export class AiCommandBoundary {
       finalPayload,
     );
     proposal.status = executingProposal.status;
-
-    // Perform all caller authorization checks before reserving the proposal.
-    // A failed authorization must never leave a proposal stranded in EXECUTING.
-    switch (proposal.proposalType) {
-      case 'PROPOSE_ADMIT_STUDENT':
-        if (!rbacEngine.hasPermission(ctx.principal, 'school:write') && !ctx.principal.isMaster) {
-          throw new KernelError('AUTHORIZATION_ERROR', 'Permission school:write required', 403, ctx.requestId);
-        }
-        break;
-      case 'PROPOSE_BOOK_WAYBILL':
-        if (!rbacEngine.hasPermission(ctx.principal, 'waybill:write') && !ctx.principal.isMaster) {
-          throw new KernelError('AUTHORIZATION_ERROR', 'Permission waybill:write required', 403, ctx.requestId);
-        }
-        break;
-      case 'PROPOSE_RECORD_PAYMENT':
-        if (!rbacEngine.hasPermission(ctx.principal, 'finance:receive') && !ctx.principal.isMaster) {
-          throw new KernelError('AUTHORIZATION_ERROR', 'Permission finance:receive required', 403, ctx.requestId);
-        }
-        break;
-      case 'PROPOSE_RECONCILE_TRANSACTION':
-        if (!rbacEngine.hasPermission(ctx.principal, 'mpesa:reconcile') && !ctx.principal.isMaster) {
-          throw new KernelError('AUTHORIZATION_ERROR', 'Permission mpesa:reconcile required', 403, ctx.requestId);
-        }
-        break;
-      }
 
     try {
       switch (proposal.proposalType) {
@@ -478,9 +490,14 @@ export class AiCommandBoundary {
               ctx.requestId
             );
           } else if (existing.status === 'RECONCILIATION_REQUIRED') {
-            const entries = await ledgerService.entries(tenantId, transactionId);
-            const confirmed = { ...existing, status: 'POSTED' as const, postedAt: existing.postedAt || new Date().toISOString() };
-            await reconciliationService.resolveConfirmed(confirmed, entries);
+            // A human/AI proposal is not provider evidence. Only the authenticated
+            // provider callback or a trusted provider-status reconciliation may post.
+            throw new KernelError(
+              'CONFLICT',
+              `M-Pesa transaction '${transactionId}' requires trusted provider verification; AI approval cannot confirm payment`,
+              409,
+              ctx.requestId
+            );
           } else if (existing.status !== 'POSTED') {
             throw new KernelError('CONFLICT', `Authoritative transaction '${transactionId}' cannot be recorded from state '${existing.status}'`, 400, ctx.requestId);
           }
@@ -494,11 +511,18 @@ export class AiCommandBoundary {
           if (!transactionId) throw new KernelError('VALIDATION_ERROR', 'Reconciliation proposal requires transactionId', 400, ctx.requestId);
           const existing = await financialTransactionService.get(tenantId, transactionId);
           if (!existing) throw new KernelError('NOT_FOUND', `Financial transaction '${transactionId}' not found`, 404, ctx.requestId);
-          const entries = await ledgerService.entries(tenantId, transactionId);
           if (existing.status === 'RECONCILIATION_REQUIRED') {
-            const confirmed = { ...existing, status: 'POSTED' as const, postedAt: existing.postedAt || new Date().toISOString() };
-            await reconciliationService.resolveConfirmed(confirmed, entries);
-          } else if (existing.status !== 'POSTED') {
+            // Reconciliation proposals may request investigation, but cannot attest
+            // that the provider settled funds. Posting belongs to the trusted provider
+            // verification boundary, never to an AI/human proposal approval.
+            throw new KernelError(
+              'CONFLICT',
+              `Transaction '${transactionId}' requires trusted provider verification before it can be posted`,
+              409,
+              ctx.requestId
+            );
+          }
+          if (existing.status !== 'POSTED') {
             throw new KernelError('CONFLICT', `Transaction '${transactionId}' cannot be reconciled from state '${existing.status}'`, 400, ctx.requestId);
           }
           executedRecordId = transactionId;

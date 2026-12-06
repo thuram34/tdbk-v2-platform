@@ -8,6 +8,7 @@ import { SecurityContext } from '../kernel/types';
 import { auditLogger } from '../kernel/audit/auditLogger';
 import { KernelError } from '../kernel/errors/kernelErrors';
 import { CapabilityDefinition } from './types';
+import { masterAuthority } from '../kernel/master/masterAuthority';
 import { INITIAL_CAPABILITY_CATALOG } from './catalog';
 
 export class CapabilityRegistryService {
@@ -40,12 +41,7 @@ export class CapabilityRegistryService {
    * Validates that the provided context holds TDBK Master Authority.
    */
   private assertMasterAuthority(context: SecurityContext, action: string, resource: string): void {
-    const isMaster =
-      context.principal.isMaster === true ||
-      context.principal.permissions.includes('master:platform') ||
-      context.principal.permissions.includes('*');
-
-    if (!isMaster) {
+    if (!masterAuthority.isMasterAdmin(context.principal)) {
       auditLogger.logEvent(
         'AUTHORIZATION_DENIED',
         context.principal.id,

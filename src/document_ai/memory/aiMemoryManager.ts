@@ -124,10 +124,10 @@ ${docSummaries || 'No recent documents found.'}
     await masterAuthority.assertTenantAuthority(ctx.principal, tenantId, 'READ_AI_CONVERSATION', ctx.requestId);
     const convId = conversationId || `conv_${ctx.principal.id}_${branchId}`;
     const metadata = await aiConversationRepository.getConversationMetadata(tenantId, convId);
-    if (metadata && metadata.branchId !== branchId && !ctx.principal.isMaster) {
+    if (metadata && metadata.branchId !== branchId && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError('AUTHORIZATION_DENIED' as any, 'Conversation branch access denied', 403, ctx.requestId);
     }
-    if (metadata && metadata.principalId !== ctx.principal.id && !ctx.principal.isMaster) {
+    if (metadata && metadata.principalId !== ctx.principal.id && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError('AUTHORIZATION_DENIED' as any, 'Conversation access denied', 403, ctx.requestId);
     }
     const messages = await aiConversationRepository.listMessages(tenantId, convId);
@@ -144,7 +144,7 @@ ${docSummaries || 'No recent documents found.'}
   public async addPersistentMessage(ctx: SecurityContext, tenantId: string, branchId: string, conversationId: string, message: Omit<AiConversationMessage, 'id' | 'timestamp'>): Promise<AiConversationMessage> {
     await masterAuthority.assertTenantAuthority(ctx.principal, tenantId, 'WRITE_AI_CONVERSATION', ctx.requestId);
     const conversation = await this.getPersistentConversation(ctx, tenantId, branchId, conversationId);
-    if (conversation.principalId !== ctx.principal.id && !ctx.principal.isMaster) {
+    if (conversation.principalId !== ctx.principal.id && !masterAuthority.isMasterAdmin(ctx.principal)) {
       throw new KernelError('AUTHORIZATION_DENIED' as any, 'Conversation access denied', 403, ctx.requestId);
     }
     const fullMessage: AiConversationMessage = { id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, timestamp: new Date().toISOString(), ...message };
