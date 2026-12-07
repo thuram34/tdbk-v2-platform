@@ -5,6 +5,7 @@ import { DynamicIcon } from './IconHelper';
 import { DashboardView } from './DashboardView';
 import { EntityListView } from './EntityListView';
 import { RetailOrdersView } from './RetailOrdersView';
+import { isSupermarketNavigationItem } from './supermarketNavigation';
 import { OperationalFlowView } from './OperationalFlowView';
 import { TillReconciliationView } from './TillReconciliationView';
 import { RetailExpensesView } from './RetailExpensesView';
@@ -248,11 +249,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     SETTINGS: 'Settings',
   };
   const visibleNavigation = standaloneSupermarket
-    ? (experience?.navigation || []).filter((item) =>
-        item.id === 'nav_overview' ||
-        item.id === 'nav_settings' ||
-        ['barcode_pos', 'stock_control', 'stock_movements', 'supplier_registry', 'till_reconciliation', 'retail_expenses'].includes(item.capabilityId || ''),
-      )
+    ? (experience?.navigation || []).filter(isSupermarketNavigationItem)
     : (experience?.navigation || []);
   const categoryOrder = Object.keys(categoryLabels);
   const categories = Array.from(new Set(visibleNavigation.map((item) => item.category)))
