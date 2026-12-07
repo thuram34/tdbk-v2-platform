@@ -68,9 +68,9 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 
 1. Baseline and runtime unblock: reconcile current PR/CI, Firebase Auth deployment configuration, real retail DBK provisioning and branch assignment. Do not use demo tenant IDs for a customer.
 2. Harden physical store: verify POS, stock ledger, receiving, roles, receipt and the cashier shift / cash reconciliation workflow; fix gaps found by tests.
-3. Verify payment classification and reconciliation. Cash is the initial accepted tender; M-Pesa is paid only after verified Daraja callback. Card and bank transfer remain recorded as pending until reconciled.
-4. Pilot acceptance: test with real barcode scanner, receipt printer, cashier workflow and actual branch stock. Verify audit trail and operational recovery.
-5. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
+3. Verify the online channel: publish the one-branch storefront, test guest checkout, reservation/idempotency, pickup and delivery fulfilment, staff queue visibility, cash receipt and shared stock ledger.
+4. Verify payment classification and reconciliation. Cash is the initial accepted tender; M-Pesa is paid only after verified Daraja callback. Card and bank transfer remain pending until reconciled.
+5. Pilot acceptance: test physical checkout and online pickup/delivery with real branch stock, barcode scanner, receipt printer and cashier workflow. Verify audit trail and operational recovery.
 6. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
 7. Branch expansion: add branches through TDBK provisioning and branch permissions; do not fork the supermarket code or data model.
 
