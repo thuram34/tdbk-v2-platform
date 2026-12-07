@@ -17,7 +17,7 @@ This is a customer-facing business experience powered by TDBK, not a duplicated 
 - Role-scoped access for owner, manager, cashier, stock clerk, procurement, picker and delivery operator.
 
 ### Customer storefront
-Online ordering, customer storefront, cart, fulfilment and delivery remain part of the shared retail architecture, but are deferred from the first physical-store release.
+Online ordering is included in the initial one-branch pilot alongside physical checkout. Customers browse the published branch catalogue, submit guest orders and choose pickup or delivery. Staff process those orders in the same branch workspace and shared stock ledger. Initial online payment is cash at collection or delivery; live M-Pesa remains a separately gated integration.
 
 ### Shared transaction and inventory rules
 1. Firestore/server-side services are authoritative; the browser never decides stock availability or payment success.
@@ -71,7 +71,7 @@ Before adding any collection, inspect the current entity engine, Firestore repos
 3. Verify payment classification and reconciliation. Cash is the initial accepted tender; M-Pesa is paid only after verified Daraja callback. Card and bank transfer remain recorded as pending until reconciled.
 4. Pilot acceptance: test with real barcode scanner, receipt printer, cashier workflow and actual branch stock. Verify audit trail and operational recovery.
 5. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
-6. Add the online storefront, shared stock reservations and fulfilment workflow as the next release without creating a second inventory ledger.
+6. Controlled production release: explicit approval, backup/rollback plan, smoke tests and monitoring.
 7. Branch expansion: add branches through TDBK provisioning and branch permissions; do not fork the supermarket code or data model.
 
 ## Acceptance scenarios
@@ -93,4 +93,4 @@ The application is built as a single Node service: Cloud Run serves the React ap
 
 ## Definition of done for the first branch
 
-A real branch can open and trade physically, receive stock, process sales, issue receipts, record expenses, close cashier shifts, reconcile cash and trace every stock movement. The owner can see a reliable daily position. All critical physical-store acceptance scenarios pass, and production deployment is separately approved. Online ordering is a subsequent release.
+A real branch can open and trade physically, receive stock, process sales, issue receipts, record expenses, close cashier shifts, reconcile cash and trace every stock movement. The owner can see a reliable daily position across physical sales and online orders. Customers can place pickup and delivery orders, staff can process them through the branch queue, cash can be recorded at collection/delivery, and stock reservations reconcile with the shared ledger. All critical acceptance scenarios pass, and production deployment is separately approved.
