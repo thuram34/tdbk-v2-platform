@@ -60,6 +60,12 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
     [blueprints, selectedBlueprintId]
   );
 
+  // Reuse the same DBK identity across retries in this onboarding session.
+  const provisionDbkId = useMemo(
+    () => `dbk_${provisionRequestId.replace(/-/g, '')}`,
+    [provisionRequestId]
+  );
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -157,8 +163,12 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
         },
         body: JSON.stringify({
           legalName: businessName.trim(),
+          dbkId: provisionDbkId,
           displayName: businessName.trim(),
           blueprintId: selectedBlueprint.id,
+          requestedCapabilityIds: (selectedBlueprint.supportedCapabilities || [])
+            .filter((capability) => !capability.isDefault && selectedCapabilities.includes(capability.id))
+            .map((capability) => capability.id),
           blueprintVersion: selectedBlueprint.version,
           primaryBranchName: branchName.trim() || 'Head Office',
           idempotencyKey: provisionRequestId,
