@@ -4,7 +4,11 @@ import { useAuth } from '../../client/AuthContext';
 import { DynamicIcon } from './IconHelper';
 import { DashboardView } from './DashboardView';
 import { EntityListView } from './EntityListView';
+import { RetailOrdersView } from './RetailOrdersView';
+import { isSupermarketNavigationItem } from './supermarketNavigation';
 import { OperationalFlowView } from './OperationalFlowView';
+import { TillReconciliationView } from './TillReconciliationView';
+import { RetailExpensesView } from './RetailExpensesView';
 import { DiscoveryMarketplaceView } from './DiscoveryMarketplaceView';
 import { SettingsView } from './SettingsView';
 import { DocumentAiShellPanel } from '../document_ai/DocumentAiShellPanel';
@@ -19,6 +23,7 @@ import {
   Bot,
   CheckCircle2,
   GitBranch,
+  LogOut,
   Menu,
   RefreshCw,
   Settings,
@@ -29,6 +34,8 @@ interface DbkShellProps {
   initialDbkId?: string;
   initialViewMode?: 'PORTFOLIO' | 'WORKSPACE';
   onSwitchToMaster?: () => void;
+  standaloneSupermarket?: boolean;
+  onLogout?: () => Promise<void> | void;
 }
 
 type ShellError = 'UNAUTHORIZED' | 'ERROR' | null;
@@ -37,6 +44,8 @@ export const DbkShell: React.FC<DbkShellProps> = ({
   initialDbkId,
   initialViewMode = 'PORTFOLIO',
   onSwitchToMaster,
+  standaloneSupermarket = false,
+  onLogout,
 }) => {
   const { getIdToken, user } = useAuth();
   const [dbkList, setDbkList] = useState<Array<any>>([]);
@@ -86,8 +95,9 @@ export const DbkShell: React.FC<DbkShellProps> = ({
         branchTopology: dbk.branchTopology,
       }));
 
-      setDbkList(list);
-      if (!selectedDbkId && list.length > 0) setSelectedDbkId(list[0].dbkId);
+      const visibleDbks = standaloneSupermarket ? list.filter((dbk) => dbk.blueprintId === 'retail_v1') : list;
+      setDbkList(visibleDbks);
+      if (!selectedDbkId && visibleDbks.length > 0) setSelectedDbkId(visibleDbks[0].dbkId);
     } catch (err: any) {
       setDbkList([]);
       setErrorKind('ERROR');
@@ -142,6 +152,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
   };
 
   useEffect(() => {
+    if (standaloneSupermarket && initialDbkId) return;
     loadDbkList();
   }, []);
 
@@ -227,6 +238,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     OPERATIONS: 'Operations',
     INVENTORY: 'Inventory',
     SALES: 'Sales',
+    ORDERS: 'Orders & fulfilment',
     POS: 'Point of sale',
     PURCHASING: 'Purchasing',
     SUPPLIERS: 'Suppliers',
@@ -236,8 +248,11 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     DISCOVERY: 'Discovery',
     SETTINGS: 'Settings',
   };
+  const visibleNavigation = standaloneSupermarket
+    ? (experience?.navigation || []).filter(isSupermarketNavigationItem)
+    : (experience?.navigation || []);
   const categoryOrder = Object.keys(categoryLabels);
-  const categories = Array.from(new Set((experience?.navigation || []).map((item) => item.category)))
+  const categories = Array.from(new Set(visibleNavigation.map((item) => item.category)))
     .sort((a, b) => {
       const aOrder = categoryOrder.indexOf(a);
       const bOrder = categoryOrder.indexOf(b);
@@ -263,7 +278,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
     );
   }
 
-  const currentNav = experience?.navigation.find((item) => item.id === activeViewId || item.capabilityId === activeViewId);
+  const currentNav = visibleNavigation.find((item) => item.id === activeViewId || item.capabilityId === activeViewId);
   const readyConnections = experience?.connections.filter((connection) => connection.ready).length ?? 0;
   const needsConnectionSetup = experience?.connections.filter((connection) => !connection.ready).length ?? 0;
   const goToSettings = () => {
@@ -301,16 +316,18 @@ export const DbkShell: React.FC<DbkShellProps> = ({
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button
+            {!standaloneSupermarket && <button
               type="button"
               onClick={() => (onSwitchToMaster ? onSwitchToMaster() : setViewMode('PORTFOLIO'))}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-2.5 py-2 text-xs font-semibold text-neutral-700 shadow-sm hover:bg-neutral-50"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">My organizations</span>
-            </button>
+            </button>}
 
-            <div className="hidden h-6 w-px bg-neutral-200 sm:block" />
+            {standaloneSupermarket && <div className="flex min-w-0 items-center gap-2"><span className="rounded-xl bg-[#152A24] px-2.5 py-2 text-[10px] font-black tracking-[0.12em] text-white">STORE</span><span className="truncate text-xs font-black tracking-wide text-neutral-800 sm:text-sm">SUPERMARKET OPERATIONS</span></div>}
+
+            {!standaloneSupermarket && <><div className="hidden h-6 w-px bg-neutral-200 sm:block" />
 
             <select
               aria-label="Switch organization"
@@ -323,7 +340,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
                   {dbk.displayName || dbk.legalName}
                 </option>
               ))}
-            </select>
+            </select></>}
           </div>
 
           <div className="flex items-center gap-2">
@@ -345,14 +362,16 @@ export const DbkShell: React.FC<DbkShellProps> = ({
               </div>
             )}
 
-            <button
+            {!standaloneSupermarket && <button
               type="button"
               onClick={() => setActiveViewId('view_doc_ai')}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${activeViewId === 'view_doc_ai' ? 'border-neutral-950 bg-neutral-950 text-white' : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'}`}
             >
               <Bot className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">AI & documents</span>
-            </button>
+            </button>}
+
+            {standaloneSupermarket && onLogout && <button type="button" onClick={() => void onLogout()} className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-2.5 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50" aria-label="Sign out"><LogOut className="h-3.5 w-3.5" /><span className="hidden sm:inline">Sign out</span></button>}
 
             <button
               type="button"
@@ -412,7 +431,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
           {experience && (
             <nav aria-label="Organization navigation" className="space-y-6">
               {categories.map((category) => {
-                const items = experience.navigation.filter((item) => item.category === category.key);
+                const items = visibleNavigation.filter((item) => item.category === category.key);
                 if (items.length === 0) return null;
 
                 return (
@@ -501,7 +520,7 @@ export const DbkShell: React.FC<DbkShellProps> = ({
                       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-700">{experience.subscriptionTier}</span>
                       <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] font-semibold text-neutral-600">{experience.activeBranch.name}</span>
                     </div>
-                    <p className="mt-3 text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">Your TDBK workspace</p>
+                    <p className="mt-3 text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">{standaloneSupermarket ? 'Store operations' : 'Your TDBK workspace'}</p>
                     <h1 className="mt-1 truncate text-2xl font-bold tracking-tight sm:text-3xl">{experience.displayName}</h1>
                     <p className="mt-1 text-sm text-neutral-500">{currentNav?.label || 'Today at a glance'} · {experience.operationalState === 'ACTIVE' ? 'Operational' : experience.operationalState.toLowerCase()}</p>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -534,13 +553,15 @@ export const DbkShell: React.FC<DbkShellProps> = ({
                     ))}
                     <button type="button" onClick={() => setActiveViewId('nav_overview')} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-bold text-neutral-700 hover:bg-neutral-50"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Today</button>
                     <button type="button" onClick={goToSettings} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-bold text-neutral-700 hover:bg-neutral-50"><Settings className="h-4 w-4" /> Connections</button>
-                    <button type="button" onClick={() => setActiveViewId('view_doc_ai')} className="inline-flex items-center gap-2 rounded-xl bg-neutral-950 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-neutral-800"><Bot className="h-4 w-4" /> AI assistant</button>
+                    {!standaloneSupermarket && <button type="button" onClick={() => setActiveViewId('view_doc_ai')} className="inline-flex items-center gap-2 rounded-xl bg-neutral-950 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-neutral-800"><Bot className="h-4 w-4" /> AI assistant</button>}
                   </div>
                 </div>
               </div>
 
               {activeViewId === 'nav_experience_studio' || currentNav?.viewType === 'EXPERIENCE_STUDIO' ? (
                 <ExperienceStudio experience={experience} onRefresh={() => resolveExperience(selectedDbkId, selectedBranchId)} onOpenCapabilityCatalog={() => setActiveViewId('nav_discovery')} />
+              ) : activeViewId === 'retail_orders' ? (
+                <RetailOrdersView tenantId={selectedDbkId} branchId={selectedBranchId} getIdToken={getIdToken} />
               ) : activeViewId.startsWith('custom_questionnaire:') ? (
                 (() => {
                   const questionnaireId = activeViewId.slice('custom_questionnaire:'.length);
@@ -577,6 +598,10 @@ export const DbkShell: React.FC<DbkShellProps> = ({
                   userId={experience.currentPrincipal.userId}
                   userName={user?.email || 'Organization user'}
                 />
+              ) : activeViewId === 'till_reconciliation' ? (
+                <TillReconciliationView experience={experience} />
+              ) : activeViewId === 'retail_expenses' ? (
+                <RetailExpensesView experience={experience} />
               ) : currentNav?.viewType === 'OPERATIONAL_FLOW' ? (
                 <OperationalFlowView
                   experience={experience}

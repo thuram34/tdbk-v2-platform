@@ -31,17 +31,26 @@ steps:
       - '-c'
       - |-
         set -euo pipefail
-        test -n "$$VITE_FIREBASE_API_KEY"
-        test -n "$$VITE_FIREBASE_PROJECT_ID"
-        IMAGE="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
-        docker build -t "$$IMAGE" \
-          --build-arg VITE_FIREBASE_API_KEY="$$VITE_FIREBASE_API_KEY" \
-          --build-arg VITE_FIREBASE_AUTH_DOMAIN="$$VITE_FIREBASE_AUTH_DOMAIN" \
-          --build-arg VITE_FIREBASE_PROJECT_ID="$$VITE_FIREBASE_PROJECT_ID" \
-          --build-arg VITE_FIREBASE_STORAGE_BUCKET="$$VITE_FIREBASE_STORAGE_BUCKET" \
-          --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID="$$VITE_FIREBASE_MESSAGING_SENDER_ID" \
-          --build-arg VITE_FIREBASE_APP_ID="$$VITE_FIREBASE_APP_ID" \
+        docker build -t "africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2" \
+          --build-arg VITE_FIREBASE_API_KEY \
+          --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+          --build-arg VITE_FIREBASE_PROJECT_ID \
+          --build-arg VITE_FIREBASE_STORAGE_BUCKET \
+          --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID \
+          --build-arg VITE_FIREBASE_APP_ID \
+          --build-arg GOOGLE_CLOUD_PROJECT="${PROJECT_ID}" \
           .
+
+  # Push the image before Cloud Run deployment. Cloud Build's top-level
+  # images: declaration is published only after all steps, which is too late
+  # for a deploy step that consumes this image in the same build.
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |-
+        set -euo pipefail
+        docker push "africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: 'bash'
@@ -49,12 +58,12 @@ steps:
       - '-c'
       - |-
         set -euo pipefail
-        IMAGE="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2"
         gcloud run deploy "${_SERVICE_NAME}" \
-          --image="$$IMAGE" \
+          --image="africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2" \
           --region="${_DEPLOY_REGION}" \
           --platform=managed \
           --service-account="tdbk-runtime@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --set-env-vars="GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
           --allow-unauthenticated \
           --quiet
 
@@ -62,5 +71,3 @@ options:
   dynamicSubstitutions: true
   logging: CLOUD_LOGGING_ONLY
 
-images:
-  - 'africa-south1-docker.pkg.dev/${PROJECT_ID}/tdbk/tdbk-v2'
