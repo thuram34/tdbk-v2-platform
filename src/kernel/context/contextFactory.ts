@@ -53,7 +53,7 @@ export class SecurityContextFactory {
           'CONTEXT_RESOLVE',
           reqId
         );
-        tenantCtx = tenantIsolation.resolveTenantContext(options.targetTenantId);
+        tenantCtx = await tenantIsolation.resolvePersistentTenantContext(options.targetTenantId);
       } else {
         tenantIsolation.assertTenantIsolation(
           principal,
