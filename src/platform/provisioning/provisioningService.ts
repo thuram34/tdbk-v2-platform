@@ -702,7 +702,7 @@ export class ProvisioningService {
       idempotencyKey,
       tenantId: request.dbkId,
       action: 'DBK_PROVISIONING',
-      requestHash: `${request.dbkId}:${bp.id}:${bp.version}`,
+      requestHash: `${request.dbkId}:${bp.id}:${bp.version}:${canonicalRequestedCapabilityIds.join(',')}`,
       status: 'COMPLETED',
       responsePayload: result as unknown as Record<string, unknown>,
       createdAt: new Date().toISOString(),
