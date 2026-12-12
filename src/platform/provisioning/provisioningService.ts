@@ -381,6 +381,18 @@ export class ProvisioningService {
       );
     }
     const canonicalRequestedCapabilityIds = [...uniqueRequestedCapabilityIds].sort();
+    const requestFingerprint = JSON.stringify({
+      dbkId: request.dbkId,
+      legalName: effectiveLegalName.trim(),
+      displayName: effectiveDisplayName.trim(),
+      blueprintId: bp.id,
+      blueprintVersion: bp.version,
+      subscriptionTier: effectiveTier,
+      primaryBranchName: request.primaryBranchName?.trim() || 'Headquarters',
+      secondaryBranches: request.secondaryBranches || [],
+      requestedCapabilityIds: canonicalRequestedCapabilityIds,
+      customPreferences: request.customPreferences || {},
+    });
 
     // 3. Atomically claim the provisioning request. Firestore is authoritative;
     // there is no process-local idempotency authority to lose on restart.
@@ -388,7 +400,7 @@ export class ProvisioningService {
       idempotencyKey,
       tenantId: request.dbkId,
       action: 'DBK_PROVISIONING',
-      requestHash: `${request.dbkId}:${bp.id}:${bp.version}:${canonicalRequestedCapabilityIds.join(',')}`,
+      requestHash: requestFingerprint,
       status: 'IN_PROGRESS',
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -702,7 +714,7 @@ export class ProvisioningService {
       idempotencyKey,
       tenantId: request.dbkId,
       action: 'DBK_PROVISIONING',
-      requestHash: `${request.dbkId}:${bp.id}:${bp.version}:${canonicalRequestedCapabilityIds.join(',')}`,
+      requestHash: requestFingerprint,
       status: 'COMPLETED',
       responsePayload: result as unknown as Record<string, unknown>,
       createdAt: new Date().toISOString(),
