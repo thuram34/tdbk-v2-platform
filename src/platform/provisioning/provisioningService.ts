@@ -289,6 +289,12 @@ export class ProvisioningService {
    */
   public async provisionDbk(context: SecurityContext, request: ProvisionDbkRequest): Promise<ProvisionDbkResult> {
     this.registerProvisioningStepHandlers();
+    if (!request?.dbkId || !/^[a-zA-Z0-9_-]+$/.test(request.dbkId)) {
+      throw new KernelError('VALIDATION_ERROR', 'A valid DBK identity is required before provisioning can begin.', 400, context.requestId);
+    }
+    if (!request.legalName?.trim() || !request.blueprintId?.trim()) {
+      throw new KernelError('VALIDATION_ERROR', 'Business name and blueprint are required before provisioning can begin.', 400, context.requestId);
+    }
     // 1. Security Assertion: Authorized Business Owner or Master Admin can provision DBKs
     masterAuthority.assertOwnerOrMasterAuthority(context.principal, 'provisionDbk', context.requestId);
 
@@ -355,13 +361,34 @@ export class ProvisioningService {
       );
     }
 
+    // Onboarding selections are validated against the selected blueprint. They are
+    // recorded as requests only; entitlement and activation remain separate authorities.
+    const requestedCapabilityIds = request.requestedCapabilityIds ?? [];
+    if (!Array.isArray(requestedCapabilityIds) || requestedCapabilityIds.some((id) => typeof id !== 'string' || !id.trim())) {
+      throw new KernelError('VALIDATION_ERROR', 'Requested capabilities must be a list of capability IDs.', 400, context.requestId);
+    }
+    const uniqueRequestedCapabilityIds = [...new Set(requestedCapabilityIds)];
+    const optionalBlueprintCapabilityIds = new Set(
+      bp.supportedCapabilities.filter((capability) => !capability.isDefault).map((capability) => capability.id)
+    );
+    const unsupportedRequestedIds = uniqueRequestedCapabilityIds.filter((id) => !optionalBlueprintCapabilityIds.has(id));
+    if (unsupportedRequestedIds.length > 0) {
+      throw new KernelError(
+        'VALIDATION_ERROR',
+        `Requested capabilities are not optional capabilities in blueprint '${bp.id}': ${unsupportedRequestedIds.join(', ')}`,
+        400,
+        context.requestId
+      );
+    }
+    const canonicalRequestedCapabilityIds = [...uniqueRequestedCapabilityIds].sort();
+
     // 3. Atomically claim the provisioning request. Firestore is authoritative;
     // there is no process-local idempotency authority to lose on restart.
     const claim = await idempotencyRepository.claimIdempotencyRecord(request.dbkId, idempotencyKey, {
       idempotencyKey,
       tenantId: request.dbkId,
       action: 'DBK_PROVISIONING',
-      requestHash: `${request.dbkId}:${bp.id}:${bp.version}`,
+      requestHash: `${request.dbkId}:${bp.id}:${bp.version}:${canonicalRequestedCapabilityIds.join(',')}`,
       status: 'IN_PROGRESS',
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -434,7 +461,16 @@ export class ProvisioningService {
             correlationId,
           },
         ],
-        metadata: request.customPreferences || {},
+        metadata: {
+          ...(request.customPreferences || {}),
+          requestedCapabilityIds: canonicalRequestedCapabilityIds,
+          capabilityRequests: canonicalRequestedCapabilityIds.map((capabilityId) => ({
+            capabilityId,
+            status: 'REQUESTED',
+            requestedBy: context.principal.id,
+            requestedAt: new Date().toISOString(),
+          })),
+        },
       };
 
       await dbkRegistry.saveDbk(context, initialDbk);
