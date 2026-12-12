@@ -34,11 +34,40 @@ export class OutboxRepository implements IOutboxRepository {
     transaction?: FirestoreTransaction
   ): Promise<void> {
     const path = this.getPath(tenantId, eventId);
+    const assertSameEvent = (existing: OutboxRecord) => {
+      const sameIdentity =
+        existing.eventId === record.eventId &&
+        existing.tenantId === record.tenantId &&
+        existing.eventType === record.eventType &&
+        existing.eventVersion === record.eventVersion &&
+        existing.branchId === record.branchId &&
+        existing.correlationId === record.correlationId &&
+        existing.causationId === record.causationId &&
+        existing.source === record.source &&
+        JSON.stringify(existing.payload) === JSON.stringify(record.payload);
+      if (!sameIdentity) {
+        throw new KernelError('CONFLICT', `Outbox eventId '${eventId}' was reused for a different event payload.`, 409);
+      }
+    };
+
+    // Event IDs are immutable idempotency keys. A duplicate enqueue must preserve
+    // the existing delivery state (especially DELIVERED) rather than resetting it.
     if (transaction) {
+      // The caller owns the surrounding transaction and may already have issued
+      // writes. Avoid a read-after-write (rejected by native Firestore); the
+      // caller's transactional idempotency claim is authoritative in this path.
       await transaction.set(path, record as unknown as Record<string, unknown>);
-    } else {
-      await firestoreClient.set(path, record as unknown as Record<string, unknown>);
+      return;
     }
+
+    await firestoreClient.runTransaction(async (tx) => {
+      const existing = await tx.get<OutboxRecord>(path);
+      if (existing) {
+        assertSameEvent(existing);
+        return;
+      }
+      await tx.set(path, record as unknown as Record<string, unknown>);
+    });
   }
 
   public async getOutbox(tenantId: string, eventId: string): Promise<OutboxRecord | null> {
