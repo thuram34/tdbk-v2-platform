@@ -33,6 +33,9 @@ Do not mark a gate PASS based on a component existing. Record the commit, test c
 - Requested capabilities are stored as `REQUESTED` metadata, not enabled capability records.
 - The requested capability list is included in the idempotency request fingerprint, preventing a retry key from silently representing a different selection.
 - Missing or malformed DBK IDs and missing business identity fields are rejected before repository operations.
+- The provisioning idempotency fingerprint includes business identity, blueprint, tier, branch configuration, requested capabilities and custom preferences.
+- Security contexts now resolve tenant name, blueprint and lifecycle status from the durable DBK Registry; missing tenants no longer receive a fabricated active context.
+- EventBus marks durable idempotency records COMPLETED only after all subscribers succeed, with a regression assertion for the persisted state.
 
 ## Non-negotiable security and commercial boundaries
 
