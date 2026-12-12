@@ -5,7 +5,6 @@ import { healthMonitoring } from './src/kernel/observability/health';
 import { securityContextFactory } from './src/kernel/context/contextFactory';
 import { rbacEngine } from './src/kernel/authorization/rbacEngine';
 import { masterAuthority } from './src/kernel/master/masterAuthority';
-import { tenantIsolation } from './src/kernel/tenancy/tenantIsolation';
 import { branchAuthority } from './src/kernel/branch/branchAuthority';
 import { auditLogger } from './src/kernel/audit/auditLogger';
 import { tdbkIdentityService } from './src/kernel/identity/tdbkIdentityService';
@@ -1470,13 +1469,6 @@ async function startServer() {
         targetTenantId: tenantId,
         ipAddress: req.ip,
       });
-
-      tenantIsolation.assertTenantIsolation(
-        context.principal,
-        tenantId,
-        'RENDER_SPACE_DISPLAY',
-        context.requestId,
-      );
 
       if (!masterAuthority.isMasterAdmin(context.principal)) {
         const memberships = await roleBasedCoherenceEngine.getPersistentUserSpaces(context.principal.id, tenantId);
