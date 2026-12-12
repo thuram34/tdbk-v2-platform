@@ -97,6 +97,8 @@ export interface ProvisionDbkRequest {
     type: DbkBranch['type'];
     location?: DbkBranch['location'];
   }>;
+  /** Optional blueprint capabilities selected during onboarding. These are requests, not grants. */
+  requestedCapabilityIds?: string[];
   customPreferences?: Record<string, unknown>;
   idempotencyKey?: string;
   correlationId?: string;
