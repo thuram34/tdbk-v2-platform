@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eventBus } from '../events/eventBus';
 import type { EventEnvelope } from '../events/types';
+import { createHash } from 'node:crypto';
+import { idempotencyRepository } from '../../persistence/firestore/repositories/idempotencyRepository';
 import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 
 describe('TDBK V2 — EventBus Handler Failure Semantics', () => {
@@ -61,6 +63,9 @@ describe('TDBK V2 — EventBus Handler Failure Semantics', () => {
     expect(handlerA).toHaveBeenCalledTimes(1);
     expect(handlerB).toHaveBeenCalledTimes(1);
     expect(eventBus.isProcessed(event.eventId)).toBe(true);
+    const durableKey = createHash('sha256').update(event.eventId).digest('hex');
+    const durableRecord = await idempotencyRepository.getIdempotencyRecord('tenant_eventbus_test', durableKey);
+    expect(durableRecord?.status).toBe('COMPLETED');
   });
 
   it('does not mark an event processed when a subscriber fails', async () => {
