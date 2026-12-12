@@ -317,8 +317,7 @@ async function startServer() {
       const tenantId = req.params.tenantId;
       const context = await securityContextFactory.createSecurityContext({ authHeader, targetTenantId: tenantId, ipAddress: req.ip });
       await masterAuthority.assertTenantAuthority(context.principal, tenantId, 'VERIFY_TENANT', context.requestId);
-      const tenantCtx = tenantIsolation.resolveTenantContext(tenantId);
-      res.json({ status: 'SUCCESS', tenantContext: tenantCtx, principal: context.principal });
+      res.json({ status: 'SUCCESS', tenantContext: context.tenantContext, principal: context.principal });
     } catch (err) {
       if (err instanceof KernelError) {
         res.status(err.statusCode).json(err.toJSON());
