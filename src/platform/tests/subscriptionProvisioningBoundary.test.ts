@@ -68,6 +68,28 @@ describe('provisioning subscription commercial boundary', () => {
     ]);
   });
 
+  it('rejects reuse of a provisioning idempotency key when onboarding details change', async () => {
+    await provisioningService.provisionDbk(ownerContext(), {
+      legalName: 'Idempotency Fingerprint Test',
+      blueprintId: 'hardware_v1',
+      primaryBranchName: 'Mombasa',
+      requestedCapabilityIds: ['etims_tax'],
+      idempotencyKey: 'provisioning-fingerprint-test',
+      dbkId: 'provisioning_fingerprint_test',
+    });
+
+    await expect(
+      provisioningService.provisionDbk(ownerContext(), {
+        legalName: 'Idempotency Fingerprint Test',
+        blueprintId: 'hardware_v1',
+        primaryBranchName: 'Kilifi',
+        requestedCapabilityIds: ['etims_tax'],
+        idempotencyKey: 'provisioning-fingerprint-test',
+        dbkId: 'provisioning_fingerprint_test',
+      }),
+    ).rejects.toBeInstanceOf(KernelError);
+  });
+
   it('rejects capability requests that are not optional capabilities in the selected blueprint', async () => {
     await expect(
       provisioningService.provisionDbk(ownerContext(), {
