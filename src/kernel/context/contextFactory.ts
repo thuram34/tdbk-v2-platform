@@ -45,7 +45,7 @@ export class SecurityContextFactory {
     let tenantCtx = null;
     if (options.targetTenantId) {
       if (masterAuthority.isMasterAdmin(principal)) {
-        tenantCtx = tenantIsolation.resolveTenantContext(options.targetTenantId);
+        tenantCtx = await tenantIsolation.resolvePersistentTenantContext(options.targetTenantId);
       } else if (masterAuthority.isBusinessOwner(principal)) {
         await masterAuthority.assertTenantAuthority(
           principal,
@@ -55,15 +55,16 @@ export class SecurityContextFactory {
         );
         tenantCtx = tenantIsolation.resolveTenantContext(options.targetTenantId);
       } else {
-        tenantCtx = tenantIsolation.assertTenantIsolation(
+        tenantIsolation.assertTenantIsolation(
           principal,
           options.targetTenantId,
           'CONTEXT_RESOLVE',
           reqId
         );
+        tenantCtx = await tenantIsolation.resolvePersistentTenantContext(options.targetTenantId);
       }
     } else if (principal.tenantId) {
-      tenantCtx = tenantIsolation.resolveTenantContext(principal.tenantId);
+      tenantCtx = await tenantIsolation.resolvePersistentTenantContext(principal.tenantId);
     }
 
     const branchCtx = options.targetBranchId
