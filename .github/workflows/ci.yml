@@ -58,4 +58,5 @@ jobs:
             --build-arg VITE_FIREBASE_STORAGE_BUCKET=ci-placeholder.firebasestorage.app \
             --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID=000000000000 \
             --build-arg VITE_FIREBASE_APP_ID=ci-placeholder \
+            --build-arg GOOGLE_CLOUD_PROJECT=ci-placeholder \
             -t tdbk-v2-ci .

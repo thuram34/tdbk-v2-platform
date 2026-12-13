@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/supermarket",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/supermarket/",
+      "destination": "/index.html"
+    }
+  ]
+}
