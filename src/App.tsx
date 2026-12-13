@@ -4,7 +4,7 @@ import { DbkApp } from './components/experience/DbkApp';
 import { OwnerCommandCenter } from './components/master/OwnerCommandCenter';
 import { BusinessDiscovery } from './components/onboarding/BusinessDiscovery';
 import { LoginScreen } from './components/auth/LoginScreen';
-import { PublicGateway } from './public/PublicGateway';
+import { PublicGateway, type BusinessSector } from './public/PublicGateway';
 import { SokoniExperience } from './sokoni/SokoniExperience';
 import { SokoniBusinessRegistration } from './sokoni/SokoniBusinessRegistration';
 import { GlobalIncomeDashboard } from './components/globalIncome/GlobalIncomeDashboard';
@@ -17,7 +17,14 @@ type PublicView = 'FLOW' | 'LOGIN';
 export default function App() {
   const { user, loading, signOutUser } = useAuth();
   const [publicView, setPublicView] = useState<PublicView>('FLOW');
-  const [showBusinessDiscovery, setShowBusinessDiscovery] = useState(false);
+  const [pendingSector, setPendingSector] = useState<BusinessSector | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const saved = window.sessionStorage.getItem('tdbk:onboarding:sector');
+    return saved ? saved as BusinessSector : null;
+  });
+  const [showBusinessDiscovery, setShowBusinessDiscovery] = useState(() =>
+    typeof window !== 'undefined' && Boolean(window.sessionStorage.getItem('tdbk:onboarding:sector'))
+  );
   const [dbkId, setDbkId] = useState<string | null>(null);
   const [justProvisioned, setJustProvisioned] = useState(false);
   const [idToken, setIdToken] = useState('');
@@ -138,7 +145,12 @@ export default function App() {
         <div className="relative">
           <PublicGateway
             onSignIn={() => setPublicView('LOGIN')}
-            onSelectSector={() => setPublicView('LOGIN')}
+            onSelectSector={(sector) => {
+              window.sessionStorage.setItem('tdbk:onboarding:sector', sector);
+              setPendingSector(sector);
+              setShowBusinessDiscovery(true);
+              setPublicView('LOGIN');
+            }}
           />
           <button
             type="button"
@@ -167,8 +179,11 @@ export default function App() {
   if (showBusinessDiscovery) {
     return (
       <BusinessDiscovery
+        initialSector={pendingSector || undefined}
         onProvisioned={async (provisionedDbkId: string) => {
           setShowBusinessDiscovery(false);
+          setPendingSector(null);
+          window.sessionStorage.removeItem('tdbk:onboarding:sector');
           setJustProvisioned(true);
           setDbkId(provisionedDbkId);
           await loadDbks();
