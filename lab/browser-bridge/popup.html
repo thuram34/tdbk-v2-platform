@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TDBK LAB Browser Bridge</title>
+  <style>
+    :root { color-scheme: light; font: 14px/1.45 system-ui, sans-serif; }
+    body { width: 360px; margin: 0; padding: 16px; color: #171717; background: #fafaf9; }
+    h1 { margin: 0 0 4px; font-size: 17px; }
+    p { margin: 0 0 14px; color: #57534e; }
+    button { border: 0; border-radius: 9px; padding: 10px 13px; font-weight: 650; cursor: pointer; }
+    #inspect { color: white; background: #171717; }
+    #export { margin-left: 6px; color: #171717; background: #e7e5e4; }
+    button:disabled { opacity: .45; cursor: wait; }
+    #status { min-height: 20px; margin: 12px 0 6px; color: #44403c; }
+    #preview { max-height: 250px; overflow: auto; padding: 10px; border: 1px solid #e7e5e4; border-radius: 9px; background: white; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.45 ui-monospace, monospace; }
+    .note { margin-top: 12px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <h1>TDBK LAB Browser Bridge</h1>
+  <p>Inspect the active page on demand. Read-only in v0.1.</p>
+  <button id="inspect">Inspect active tab</button>
+  <button id="export" disabled>Export JSON</button>
+  <div id="status" role="status">Ready.</div>
+  <pre id="preview">No inspection captured yet.</pre>
+  <p class="note">Does not collect passwords, form values, cookies, local storage or page source. Inspection stays local until you export it.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

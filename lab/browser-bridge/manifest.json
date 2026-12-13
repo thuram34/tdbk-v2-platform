@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "TDBK LAB Browser Bridge",
+  "version": "0.1.0",
+  "description": "User-triggered, read-only page inspection for TDBK LAB.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "Inspect this page with TDBK LAB",
+    "default_popup": "popup.html"
+  }
+}
