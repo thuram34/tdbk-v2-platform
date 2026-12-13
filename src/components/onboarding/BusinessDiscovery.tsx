@@ -28,10 +28,11 @@ type Blueprint = {
 };
 
 type BusinessDiscoveryProps = {
+  initialSector?: string;
   onProvisioned: (dbkId: string) => void;
 };
 
-export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
+export function BusinessDiscovery({ initialSector, onProvisioned }: BusinessDiscoveryProps) {
   const { getIdToken } = useAuth();
   const [step, setStep] = useState<'DISCOVER' | 'CAPABILITIES' | 'REVIEW'>('DISCOVER');
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
@@ -85,14 +86,22 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
 
         const list: Blueprint[] = blueprintData.blueprints || [];
         setBlueprints(list);
-        if (list.length === 1) {
-          const onlyBlueprint = list[0];
-          setSelectedBlueprintId(onlyBlueprint.id);
+
+        const requestedSector = initialSector?.trim().toUpperCase();
+        const sectorBlueprint = requestedSector
+          ? list.find((blueprint) => blueprint.sector.trim().toUpperCase() === requestedSector)
+          : undefined;
+        const initialBlueprint = sectorBlueprint || (!requestedSector && list.length === 1 ? list[0] : undefined);
+
+        if (initialBlueprint) {
+          setSelectedBlueprintId(initialBlueprint.id);
           setSelectedCapabilities(
-            (onlyBlueprint.supportedCapabilities || [])
+            (initialBlueprint.supportedCapabilities || [])
               .filter((capability) => capability.isDefault)
               .map((capability) => capability.id)
           );
+        } else if (requestedSector) {
+          setError(`We could not find a business setup for ${initialSector}. Please choose the closest available business type.`);
         }
 
         if (dbkResponse.ok) {
@@ -107,7 +116,7 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
       }
     };
     load();
-  }, [getIdToken]);
+  }, [getIdToken, initialSector]);
 
   const chooseBlueprint = (blueprint: Blueprint) => {
     if (selectedBlueprintId !== blueprint.id) rotateProvisionRequest();
@@ -123,6 +132,9 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
     const capability = selectedBlueprint?.supportedCapabilities?.find((item) => item.id === capabilityId);
     if (capability?.isDefault) return;
 
+    // Capability choices are part of the provisioning request fingerprint.
+    // A changed selection must use a fresh idempotency identity.
+    rotateProvisionRequest();
     setSelectedCapabilities((current) =>
       current.includes(capabilityId)
         ? current.filter((id) => id !== capabilityId)
@@ -170,7 +182,13 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
           blueprintId: selectedBlueprint.id,
           blueprintVersion: selectedBlueprint.version,
           primaryBranchName: branchName.trim() || 'Head Office',
-          customPreferences: { requestedCapabilities: selectedCapabilities },
+          customPreferences: {
+            requestedCapabilities: selectedCapabilities.filter((capabilityId) =>
+              !selectedBlueprint.supportedCapabilities?.find((capability) =>
+                capability.id === capabilityId && capability.isDefault
+              )
+            ),
+          },
           idempotencyKey: provisionRequestId,
         }),
       });
