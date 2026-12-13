@@ -365,7 +365,9 @@ export async function runPhase4TestSuite(): Promise<Phase4TestSummary> {
     const replay = await provisioningService.provisionDbk(masterContext, {
       dbkId: 'tenant_p4_school_01',
       legalName: 'Nairobi Hill Academy Ltd',
+      displayName: 'Nairobi Hill Academy',
       blueprintId: 'school_v1',
+      primaryBranchName: 'Main Campus',
       idempotencyKey: 'idem_tenant_p4_school_01',
     });
     if (!replay.success || !replay.isIdempotentReplay) {
@@ -576,7 +578,9 @@ export async function runPhase4TestSuite(): Promise<Phase4TestSummary> {
     await provisioningService.provisionDbk(masterContext, {
       dbkId: 'tenant_p4_school_01',
       legalName: 'Nairobi Hill Academy Ltd',
+      displayName: 'Nairobi Hill Academy',
       blueprintId: 'school_v1',
+      primaryBranchName: 'Main Campus',
       idempotencyKey: 'idem_tenant_p4_school_01',
     });
     const branchesAfter = branchManager.getBranchesForDbk(tenantContextSchool, 'tenant_p4_school_01');
@@ -591,6 +595,7 @@ export async function runPhase4TestSuite(): Promise<Phase4TestSummary> {
       dbkId: 'tenant_p4_failing_01',
       legalName: 'Fail Test Inc', // Recovery must preserve the original immutable legal name.
       blueprintId: 'school_v1',
+      idempotencyKey: 'idem_tenant_p4_failing_01_recovery',
       primaryBranchName: 'HQ Fixed',
       secondaryBranches: [{ branchId: 'fixed_branch_01', name: 'Branch 1', type: 'CAMPUS' }],
     });
