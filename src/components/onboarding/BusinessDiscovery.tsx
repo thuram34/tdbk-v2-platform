@@ -35,8 +35,7 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
   const { getIdToken } = useAuth();
   const [step, setStep] = useState<'DISCOVER' | 'CAPABILITIES' | 'REVIEW'>('DISCOVER');
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
-  const [existingDbkId, setExistingDbkId] = useState<string | null>(null);
-  const [existingDbkName, setExistingDbkName] = useState<string | null>(null);
+  const [existingDbks, setExistingDbks] = useState<Array<{ dbkId: string; displayName?: string; legalName?: string }>>([]);
   const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
   const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>([]);
   const [businessName, setBusinessName] = useState('');
@@ -98,11 +97,8 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
 
         if (dbkResponse.ok) {
           const dbkData = await dbkResponse.json();
-          const firstDbk = (dbkData.dbks || [])[0];
-          if (firstDbk?.dbkId) {
-            setExistingDbkId(firstDbk.dbkId);
-            setExistingDbkName(firstDbk.displayName || firstDbk.legalName || firstDbk.dbkId);
-          }
+          const ownedDbks = (dbkData.dbks || []).filter((dbk: any) => typeof dbk.dbkId === 'string' && dbk.dbkId.length > 0);
+          setExistingDbks(ownedDbks);
         }
       } catch (err: any) {
         setError(err?.message || 'Unable to load TDBK business discovery.');
@@ -259,10 +255,17 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
           </div>
         </div>
 
-        {existingDbkId && (
-          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div><div className="text-xs font-bold uppercase tracking-wider text-emerald-800">Existing business found</div><div className="mt-1 text-sm text-emerald-950">{existingDbkName}</div></div>
-            <button onClick={() => onProvisioned(existingDbkId)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white">Continue to my business <ArrowRight className="w-4 h-4" /></button>
+        {existingDbks.length > 0 && (
+          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+            <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">Your existing businesses</div>
+            <p className="mt-1 mb-3 text-sm text-emerald-950">Choose a workspace to continue, or create another business below.</p>
+            <div className="flex flex-wrap gap-2">
+              {existingDbks.map((dbk) => (
+                <button key={dbk.dbkId} onClick={() => onProvisioned(dbk.dbkId)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white">
+                  {dbk.displayName || dbk.legalName || dbk.dbkId} <ArrowRight className="w-4 h-4" />
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
