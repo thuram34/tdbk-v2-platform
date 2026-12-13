@@ -45,7 +45,7 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
   const [loading, setLoading] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [provisionRequestId] = useState(() => {
+  const [provisionRequestId, setProvisionRequestId] = useState(() => {
     if (typeof window === 'undefined') return '';
     const key = 'tdbk:onboarding:request-id';
     const existing = window.sessionStorage.getItem(key);
@@ -54,6 +54,15 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
     window.sessionStorage.setItem(key, created);
     return created;
   });
+
+  // A provisioning attempt owns one stable DBK identity and idempotency key.
+  // Rotate both whenever the customer changes the request before submitting;
+  // retain them across retries of an unchanged request.
+  const rotateProvisionRequest = () => {
+    const next = crypto.randomUUID();
+    window.sessionStorage.setItem('tdbk:onboarding:request-id', next);
+    setProvisionRequestId(next);
+  };
 
   const selectedBlueprint = useMemo(
     () => blueprints.find((blueprint) => blueprint.id === selectedBlueprintId) || null,
@@ -105,6 +114,7 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
   }, [getIdToken]);
 
   const chooseBlueprint = (blueprint: Blueprint) => {
+    if (selectedBlueprintId !== blueprint.id) rotateProvisionRequest();
     setSelectedBlueprintId(blueprint.id);
     setSelectedCapabilities(
       (blueprint.supportedCapabilities || [])
@@ -156,11 +166,15 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          // The browser creates an opaque attempt ID; the server still validates
+          // ownership and uniqueness before creating the authoritative tenant.
+          dbkId: `dbk_${provisionRequestId.replace(/-/g, '')}`,
           legalName: businessName.trim(),
           displayName: businessName.trim(),
           blueprintId: selectedBlueprint.id,
           blueprintVersion: selectedBlueprint.version,
           primaryBranchName: branchName.trim() || 'Head Office',
+          customPreferences: { requestedCapabilities: selectedCapabilities },
           idempotencyKey: provisionRequestId,
         }),
       });
@@ -259,8 +273,8 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-bold"><Building2 className="w-4 h-4" /> Your business</div>
               <div className="grid md:grid-cols-2 gap-5 mt-5">
-                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Business / Organization Name</span><input value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Jamal Hardware" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
-                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Primary Location / Branch</span><div className="relative"><MapPin className="absolute left-3 top-3.5 w-4 h-4 text-neutral-400" /><input value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="Mombasa" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></div></label>
+                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Business / Organization Name</span><input value={businessName} onChange={(e) => { if (e.target.value !== businessName) rotateProvisionRequest(); setBusinessName(e.target.value); }} placeholder="e.g. Jamal Hardware" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
+                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Primary Location / Branch</span><div className="relative"><MapPin className="absolute left-3 top-3.5 w-4 h-4 text-neutral-400" /><input value={branchName} onChange={(e) => { if (e.target.value !== branchName) rotateProvisionRequest(); setBranchName(e.target.value); }} placeholder="Mombasa" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></div></label>
               </div>
               <label className="block mt-5"><span className="block text-xs font-semibold text-neutral-600 mb-2">What do you do?</span><textarea value={narrative} onChange={(e) => setNarrative(e.target.value)} rows={3} placeholder="Briefly describe what you sell, provide or operate…" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
             </section>
