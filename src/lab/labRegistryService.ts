@@ -47,6 +47,9 @@ export class LabRegistryService {
   async registerProject(context: SecurityContext, input: RegisterLabProjectInput): Promise<LabProject> {
     this.assertInternalAuthority(context, 'LAB_REGISTER_PROJECT');
     this.validateId(input.projectId, 'projectId', context.requestId);
+    if (!['INTERNAL', 'PILOT', 'CUSTOMER_PRODUCTION', 'ARCHIVED'].includes(input.classification)) {
+      throw new KernelError('VALIDATION_ERROR', 'Invalid project classification.', 400, context.requestId);
+    }
     if (!input.name?.trim() || input.name.trim().length > 120) {
       throw new KernelError('VALIDATION_ERROR', 'Project name is required and must be at most 120 characters.', 400, context.requestId);
     }
@@ -110,6 +113,15 @@ export class LabRegistryService {
     this.assertInternalAuthority(context, 'LAB_REGISTER_ENVIRONMENT');
     this.validateId(input.projectId, 'projectId', context.requestId);
     this.validateId(input.environmentId, 'environmentId', context.requestId);
+    if (!['DEVELOPMENT', 'STAGING', 'PRODUCTION'].includes(input.environmentClass)) {
+      throw new KernelError('VALIDATION_ERROR', 'Invalid environment class.', 400, context.requestId);
+    }
+    if (!['FIREBASE', 'GOOGLE_CLOUD', 'CLOUDFLARE', 'VERCEL', 'NETLIFY', 'OTHER'].includes(input.provider)) {
+      throw new KernelError('VALIDATION_ERROR', 'Invalid environment provider.', 400, context.requestId);
+    }
+    if (input.deploymentPolicy && !['MANUAL', 'APPROVAL_REQUIRED', 'AUTOMATED'].includes(input.deploymentPolicy)) {
+      throw new KernelError('VALIDATION_ERROR', 'Invalid deployment policy.', 400, context.requestId);
+    }
     if (!input.name?.trim() || input.name.trim().length > 120) {
       throw new KernelError('VALIDATION_ERROR', 'Environment name is required and must be at most 120 characters.', 400, context.requestId);
     }
