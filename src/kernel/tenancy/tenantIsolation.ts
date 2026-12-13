@@ -7,6 +7,7 @@ import { Principal, TenantContext } from '../types';
 import { TenantIsolationError } from '../errors/kernelErrors';
 import { auditLogger } from '../audit/auditLogger';
 import { masterAuthority } from '../master/masterAuthority';
+import { dbkRegistryRepository } from '../../persistence/firestore/repositories/dbkRegistryRepository';
 
 export class TenantIsolationService {
   /**
@@ -88,6 +89,36 @@ export class TenantIsolationService {
 
       throw new TenantIsolationError('Forged tenant identity detected in request parameter', requestId);
     }
+  }
+
+  /**
+   * Resolves an authorized tenant from the durable DBK registry.
+   * The synchronous resolver below is retained only for legacy/test callers;
+   * request security contexts must use this authoritative lookup.
+   */
+  public async resolvePersistentTenantContext(tenantId: string): Promise<TenantContext> {
+    if (!tenantId) {
+      throw new TenantIsolationError('Missing target tenantId in operation request');
+    }
+
+    const dbk = await dbkRegistryRepository.getDbk(tenantId);
+    if (!dbk) {
+      throw new TenantIsolationError(`Tenant '${tenantId}' does not exist in the authoritative DBK registry`);
+    }
+
+    const status: TenantContext['status'] =
+      dbk.status === 'ACTIVE'
+        ? 'ACTIVE'
+        : dbk.status === 'PROVISIONING'
+          ? 'PROVISIONING'
+          : 'SUSPENDED';
+
+    return {
+      tenantId: dbk.dbkId || tenantId,
+      name: dbk.displayName || dbk.legalName,
+      blueprintId: dbk.blueprintId,
+      status,
+    };
   }
 
   /**

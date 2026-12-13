@@ -250,7 +250,17 @@ class EventBusService {
       }
     }
 
-    // Mark processed only after all subscribers have completed successfully.
+    // Commit the durable idempotency record only after every subscriber succeeds.
+    // Without this transition, the record remains IN_PROGRESS and a replay after
+    // process restart is suppressed until its lease expires instead of being
+    // recognized as a completed event.
+    await idempotencyRepository.completeIdempotencyRecord(durableTenantId, durableKey, {
+      eventId: event.eventId,
+      eventType: event.eventType,
+      subscribersNotified: notifiedCount,
+    });
+
+    // Mark processed only after all subscribers and durable completion succeed.
     this.processedEventIds.add(event.eventId);
     this.processedIdempotencyKeys.set(key, event as unknown as EventEnvelope);
     this.eventHistory.push(event as unknown as EventEnvelope);
