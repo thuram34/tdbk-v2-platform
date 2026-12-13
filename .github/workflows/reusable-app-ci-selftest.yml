@@ -1,0 +1,28 @@
+name: Reusable CI template self-test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/reusable-app-ci.yml"
+      - ".github/workflows/reusable-app-ci-selftest.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "src/**"
+      - "server.ts"
+      - "tsconfig.json"
+      - "vite.config.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-reusable-workflow:
+    uses: ./.github/workflows/reusable-app-ci.yml
+    with:
+      package_manager: npm
+      node_version: "22"
+      run_typecheck: true
+      run_lint: true
+      run_test: true
+      run_build: true
