@@ -24,5 +24,6 @@ export async function verifyFirebaseIdToken(token: string) {
     });
   }
 
-  return getAuth().verifyIdToken(token);
+  // Enforce Firebase revocation checks so revoked refresh-token sessions cannot continue using old authority claims.
+  return getAuth().verifyIdToken(token, true);
 }

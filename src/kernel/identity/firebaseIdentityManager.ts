@@ -178,14 +178,11 @@ export class FirebaseIdentityManager {
       isMaster: Boolean(tdbkClaims.isMaster),
     };
 
+    // Revoke existing sessions before changing authority claims. If revocation
+    // fails, do not publish the new claims: callers must not report a successful
+    // privilege change while previously issued ID tokens remain usable.
+    await auth.revokeRefreshTokens(uid);
     await auth.setCustomUserClaims(uid, updatedClaims);
-
-    // Invalidate existing sessions so updated claims take effect on next token refresh
-    try {
-      await auth.revokeRefreshTokens(uid);
-    } catch (err) {
-      console.warn(`[FirebaseIdentityManager] revokeRefreshTokens warning for ${uid}:`, err);
-    }
   }
 
   /**
@@ -206,13 +203,10 @@ export class FirebaseIdentityManager {
       }
     }
 
+    // Revoke existing sessions before removing authority claims. Fail closed
+    // if revocation cannot be confirmed.
+    await auth.revokeRefreshTokens(uid);
     await auth.setCustomUserClaims(uid, cleanedClaims);
-
-    try {
-      await auth.revokeRefreshTokens(uid);
-    } catch (err) {
-      console.warn(`[FirebaseIdentityManager] revokeRefreshTokens warning for ${uid}:`, err);
-    }
   }
 }
 

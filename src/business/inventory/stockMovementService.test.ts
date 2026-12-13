@@ -4,6 +4,7 @@ import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { outboxRepository } from '../../persistence/firestore/repositories/outboxRepository';
 import { branchRepository } from '../../persistence/firestore/repositories/branchRepository';
 import { dbkCapabilityManager } from '../../capability/dbkCapabilityManager';
+import { dbkRegistry } from '../../platform/dbkRegistry';
 import type { SecurityContext } from '../../kernel/types';
 
 const tenantId = 'tenant_stock_movement_test';
@@ -79,10 +80,54 @@ async function seedItem(
   );
 }
 
+
+async function seedActiveDbk(): Promise<SecurityContext> {
+  const masterContext: SecurityContext = {
+    ...makeContext(),
+    principal: {
+      id: 'test_master_admin',
+      isMaster: true,
+      tenantId: null,
+      branchId: null,
+      roles: ['TDBK_MASTER_ADMIN'],
+      permissions: ['*'],
+      authTime: Date.now(),
+      tokenSource: 'SERVICE_KEY',
+    },
+    tenantContext: null,
+    branchContext: null,
+  };
+  const now = new Date().toISOString();
+  await dbkRegistry.saveDbk(masterContext, {
+    dbkId: tenantId,
+    legalName: 'Test Business Limited',
+    displayName: 'Test Business',
+    sector: 'HARDWARE',
+    blueprintId: 'hardware_v1',
+    blueprintVersion: '1.0.0',
+    subscriptionTier: 'FREE',
+    status: 'PROVISIONING',
+    masterOwner: 'test_master_admin',
+    createdAt: now,
+    updatedAt: now,
+    createdBy: 'test_master_admin',
+    configurationVersion: 1,
+    workspaceVersion: 1,
+    branchTopology: [],
+    lifecycleHistory: [],
+    metadata: {},
+  });
+  await dbkRegistry.updateStatus(masterContext, tenantId, 'ACTIVE');
+  return masterContext;
+}
+
 describe('StockMovementService', () => {
+  let lifecycleMasterContext: SecurityContext;
+
   beforeEach(async () => {
     await firestoreClient.clearAllForTesting();
     dbkCapabilityManager.clearStoreForTesting();
+    lifecycleMasterContext = await seedActiveDbk();
     await branchRepository.saveBranch(tenantId, sourceBranchId, {
       branchId: sourceBranchId, dbkId: tenantId, name: 'Main Branch', type: 'RETAIL_OUTLET',
       status: 'ACTIVE', isHeadquarters: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -92,6 +137,24 @@ describe('StockMovementService', () => {
       status: 'ACTIVE', isHeadquarters: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     });
     await seedCapability();
+  });
+
+  it('blocks stock movements when the DBK is suspended', async () => {
+    await seedItem(sourceItemId, sourceBranchId, 5);
+    await dbkRegistry.updateStatus(lifecycleMasterContext, tenantId, 'SUSPENDED');
+
+    await expect(stockMovementService.recordMovement(makeContext(), tenantId, {
+      movementId: 'move_suspended_001',
+      movementType: 'RECEIVE',
+      inventoryRecordId: sourceItemId,
+      quantity: 3,
+      reason: 'Lifecycle gate regression',
+    })).rejects.toThrow(/currently in 'SUSPENDED' state/i);
+
+    const item: any = await firestoreClient.get(
+      `/tenants/${tenantId}/entities/stock_control/records/${sourceItemId}`,
+    );
+    expect(item.attributes.quantityOnHand).toBe(5);
   });
 
   it('validates identifiers, quantities, reasons and transfer destinations', () => {

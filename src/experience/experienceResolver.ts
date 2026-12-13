@@ -18,6 +18,7 @@ import { stockMovementService } from '../business/inventory/stockMovementService
 import { capabilityViewRegistry } from './registry/viewRegistry';
 import { experienceCustomizationService } from './customization/service';
 import { rbacEngine } from '../kernel/authorization/rbacEngine';
+import { dbkLifecycleManager } from '../platform/lifecycle/lifecycleManager';
 
 export class ExperienceResolver {
   private static instance: ExperienceResolver;
@@ -456,75 +457,61 @@ export class ExperienceResolver {
         };
       } else if (req.commandType === 'INVOKE_ACTION') {
         const actionPayload = (req.payload || {}) as Record<string, any>;
-        const actionName = (actionPayload.actionName as string) || 'GENERIC_ACTION';
+        const actionName = String(actionPayload.actionName || '').trim().toUpperCase();
         const innerPayload = (actionPayload.payload as Record<string, any>) || actionPayload;
 
-        let actionResult: Record<string, unknown> = {};
-
-        const isPaymentAction =
-          actionName.includes('MPESA') ||
-          actionName.includes('PAYMENT') ||
-          actionName.includes('SETTLEMENT') ||
-          actionName.includes('CHECKOUT') ||
-          Boolean(innerPayload.phoneNumber && innerPayload.amount);
-
-        if (isPaymentAction) {
-          try {
-            const phoneNumber = String(innerPayload.phoneNumber || '').trim();
-            const amount = Number(innerPayload.amount);
-            const reference = String(innerPayload.reference || '').trim();
-
-            if (!phoneNumber) {
-              throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires phoneNumber`, 400, context.requestId);
-            }
-            if (!Number.isFinite(amount) || amount <= 0) {
-              throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires a positive amount`, 400, context.requestId);
-            }
-            if (!reference) {
-              throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires reference`, 400, context.requestId);
-            }
-
-            const bridgeRes = await connectionHub.execute(context, 'bridge_mpesa', 'STK_PUSH', {
-              phoneNumber,
-              amount,
-              accountReference: reference,
-              transactionDesc: `TDBK Action: ${actionName}`,
-            });
-
-            actionResult = {
-              actionName,
-              status: bridgeRes.status,
-              providerReference: bridgeRes.providerReference,
-              receipt: bridgeRes.providerReference,
-              transactionId: bridgeRes.providerReference,
-              amount: bridgeRes.amount,
-              currency: bridgeRes.currency,
-              message: 'STK Push initiated successfully via TDBK runtime',
-              details: bridgeRes.data,
-            };
-          } catch (err: any) {
-            // Never report a payment as successful when the provider bridge failed.
-            // The outer command-dispatch error contract will return a structured failure.
-            throw new KernelError(
-              'INTEGRATION_UNAVAILABLE',
-              `Payment action '${actionName}' failed: ${err?.message || 'M-Pesa bridge execution failed'}`,
-              502,
-              context.requestId,
-            );
-          }
-        } else {
-          const actionId = `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-          actionResult = {
-            actionId,
-            actionName,
-            status: 'SUCCESS',
-            providerReference: `REF_${actionId.toUpperCase()}`,
-            receipt: `RCP_${actionId.toUpperCase()}`,
-            transactionId: actionId,
-            message: `Action '${actionName}' executed successfully on ${req.targetDbkId}`,
-            executedAt: timestamp,
-          };
+        // Only explicitly implemented provider actions may execute. Never fabricate
+        // success, receipts, provider references or transaction IDs for generic actions.
+        const supportedActions = new Set(['MPESA_STK_PUSH', 'PAYMENT_STK_PUSH']);
+        if (!supportedActions.has(actionName)) {
+          throw new KernelError(
+            'INTEGRATION_UNAVAILABLE',
+            `Action '${actionName || 'UNSPECIFIED'}' has no authoritative execution handler.`,
+            501,
+            context.requestId,
+          );
         }
+
+        const canInitiatePayment =
+          rbacEngine.hasPermission(context.principal, 'manage:mpesa') ||
+          rbacEngine.hasPermission(context.principal, 'finance:receive') ||
+          rbacEngine.hasPermission(context.principal, 'FINANCE_OPERATE');
+        if (!canInitiatePayment) {
+          throw new KernelError('AUTHORIZATION_ERROR', 'M-Pesa initiation permission is required.', 403, context.requestId);
+        }
+        await dbkLifecycleManager.assertDbkOperational(context, req.targetDbkId);
+
+        const phoneNumber = String(innerPayload.phoneNumber || '').trim();
+        const amount = Number(innerPayload.amount);
+        const reference = String(innerPayload.reference || '').trim();
+
+        if (!phoneNumber) {
+          throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires phoneNumber`, 400, context.requestId);
+        }
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires a positive amount`, 400, context.requestId);
+        }
+        if (!reference) {
+          throw new KernelError('VALIDATION_ERROR', `Payment action '${actionName}' requires reference`, 400, context.requestId);
+        }
+
+        const bridgeRes = await connectionHub.execute(context, 'bridge_mpesa', 'STK_PUSH', {
+          phoneNumber,
+          amount,
+          accountReference: reference,
+          transactionDesc: `TDBK Action: ${actionName}`,
+          idempotencyKey: String(innerPayload.idempotencyKey || actionPayload.idempotencyKey || '').trim(),
+        });
+
+        const actionResult: Record<string, unknown> = {
+          actionName,
+          status: bridgeRes.status,
+          providerReference: bridgeRes.providerReference,
+          amount: bridgeRes.amount,
+          currency: bridgeRes.currency,
+          message: bridgeRes.status === 'REQUIRES_RECONCILIATION' ? 'A previous STK Push request is unresolved. Do not retry; provider reconciliation is required.' : 'STK Push submitted. Payment remains pending until trusted provider confirmation is received.',
+          details: bridgeRes.data,
+        };
 
         await auditLogger.persistEvent(auditLogger.logAuditEvent(context, {
           action: 'ACTION_INVOKED',

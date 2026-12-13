@@ -5,6 +5,7 @@ import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { outboxEngine } from '../../orchestration/outbox/outboxEngine';
 import { rbacEngine } from '../../kernel/authorization/rbacEngine';
 import { dbkCapabilityManager } from '../../capability/dbkCapabilityManager';
+import { dbkLifecycleManager } from '../../platform/lifecycle/lifecycleManager';
 
 export interface SaleItemInput {
   inventoryRecordId: string;
@@ -81,6 +82,9 @@ export class SaleTransactionService {
         context.requestId,
       );
     }
+
+    // Suspended and archived DBKs must not mutate operational business state.
+    await dbkLifecycleManager.assertDbkOperational(context, dbkId);
 
     const authorization = await rbacEngine.authorizeAsync(
       context.principal,

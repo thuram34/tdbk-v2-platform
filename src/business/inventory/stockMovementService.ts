@@ -5,6 +5,7 @@ import { firestoreClient } from '../../persistence/firestore/firestoreClient';
 import { outboxEngine } from '../../orchestration/outbox/outboxEngine';
 import { rbacEngine } from '../../kernel/authorization/rbacEngine';
 import { dbkCapabilityManager } from '../../capability/dbkCapabilityManager';
+import { dbkLifecycleManager } from '../../platform/lifecycle/lifecycleManager';
 import { branchRepository } from '../../persistence/firestore/repositories/branchRepository';
 
 export type StockMovementType = 'RECEIVE' | 'ISSUE' | 'ADJUST' | 'TRANSFER';
@@ -112,6 +113,9 @@ export class StockMovementService {
     if (tenantId !== dbkId || context.principal.tenantId !== tenantId) {
       throw new KernelError('TENANT_ISOLATION_ERROR', 'Stock movement tenant does not match the authenticated business.', 403, context.requestId);
     }
+
+    // Suspended and archived DBKs must not mutate operational business state.
+    await dbkLifecycleManager.assertDbkOperational(context, dbkId);
     validateStockMovementInput(input, context.requestId);
 
     const authorization = await rbacEngine.authorizeAsync(

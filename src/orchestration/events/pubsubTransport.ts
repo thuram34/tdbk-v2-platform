@@ -1,10 +1,7 @@
 import { PubSub, Topic } from '@google-cloud/pubsub';
 import { EventEnvelope } from './types';
 
-const PROJECT_ID =
-  process.env.GOOGLE_CLOUD_PROJECT ||
-  process.env.GCLOUD_PROJECT ||
-  'project-d966df20-6e50-477b-8e2';
+const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
 
 const TOPIC_NAME = process.env.TDBK_PUBSUB_TOPIC || 'tdbk-events';
 
@@ -37,29 +34,19 @@ export class PubSubTransport {
     }
     const data = Buffer.from(JSON.stringify(event));
 
-    try {
-      return await this.topic.publishMessage({
-        data,
-        attributes: {
-          eventId: event.eventId,
-          eventType: event.eventType,
-          eventVersion: event.eventVersion,
-          tenantId: event.tenantId || '',
-          correlationId: event.correlationId,
-          source: event.source,
-        },
-      });
-    } catch (err: any) {
-      if (
-        err?.code === 7 ||
-        err?.message?.includes('PERMISSION_DENIED') ||
-        err?.message?.includes('Pub/Sub API has not been used') ||
-        err?.message?.includes('is disabled')
-      ) {
-        return `fallback-pubsub-${event.eventId}`;
-      }
-      throw err;
-    }
+    // A returned message ID is the delivery acknowledgement. Never fabricate
+    // one when Pub/Sub rejects the publish: the outbox must retain/retry the event.
+    return await this.topic.publishMessage({
+      data,
+      attributes: {
+        eventId: event.eventId,
+        eventType: event.eventType,
+        eventVersion: event.eventVersion,
+        tenantId: event.tenantId || '',
+        correlationId: event.correlationId,
+        source: event.source,
+      },
+    });
   }
 
   public async health(): Promise<{
@@ -72,7 +59,7 @@ export class PubSubTransport {
       return {
         status: exists ? 'HEALTHY' : 'UNAVAILABLE',
         details: {
-          projectId: PROJECT_ID,
+          projectId: PROJECT_ID || 'ADC_PROJECT_DISCOVERY',
           topic: TOPIC_NAME,
           topicExists: exists,
         },

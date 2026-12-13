@@ -19,6 +19,7 @@ import { outboxEngine } from '../../outbox/outboxEngine';
 import { firestoreClient } from '../../../persistence/firestore/firestoreClient';
 import { resolveConnectorSecret } from '../connectorSecretResolver';
 import { reconciliationService } from '../../../finance/reconciliationService';
+import { claimExternalOperation, completeExternalOperation, failExternalOperation, externalOperationRequestHash } from '../externalOperationGuard';
 
 export interface MpesaSTKPushRequest {
   phoneNumber: string;
@@ -26,6 +27,8 @@ export interface MpesaSTKPushRequest {
   accountReference: string;
   transactionDesc: string;
   callbackUrl?: string;
+  /** Stable caller-controlled key; mandatory for production STK Push. */
+  idempotencyKey?: string;
 }
 
 export interface MpesaRawCallback {
@@ -245,29 +248,63 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
 
     const phone = this.normalizePhone(payload.phoneNumber);
     const requestId = context.requestId;
-    const initiationId = `mpesa_init_${requestId}`;
-    const initiationReference = `INIT_${requestId}`;
-    const now = new Date().toISOString();
+    if (!payload.idempotencyKey || !/^[A-Za-z0-9._:-]{8,128}$/.test(payload.idempotencyKey)) {
+      throw new KernelError('VALIDATION_ERROR', 'Production M-Pesa STK Push requires a stable idempotencyKey of 8-128 safe characters', 400, context.requestId);
+    }
 
-    await financialLedgerRepository.savePendingTransaction({
-      transactionId: initiationId,
+    const externalOperationKey = `mpesa:STK_PUSH:${payload.idempotencyKey}`;
+    const externalClaim = await claimExternalOperation(
       tenantId,
-      branchId: context.branchContext?.branchId || null,
-      source: 'MPESA',
-      providerReference: initiationReference,
-      amount: payload.amount,
-      currency: 'KES',
-      status: 'PENDING',
-      description: payload.transactionDesc,
-      correlationId: context.correlationId || requestId,
-      createdAt: now,
-      postedAt: null,
-      reversedAt: null,
-    });
+      externalOperationKey,
+      'MPESA_STK_PUSH',
+      {
+        phoneNumber: phone,
+        amount: payload.amount,
+        accountReference: payload.accountReference,
+        transactionDesc: payload.transactionDesc,
+        callbackUrl,
+      },
+    );
+    if (externalClaim.state === 'COMPLETED') {
+      return externalClaim.response as unknown as NormalizedBridgeResult<any>;
+    }
+    if (externalClaim.state === 'IN_PROGRESS') {
+      return {
+        status: 'REQUIRES_RECONCILIATION',
+        provider: this.provider,
+        providerReference: externalOperationKey,
+        amount: payload.amount,
+        currency: 'KES',
+        occurredAt: new Date().toISOString(),
+        correlationId: context.correlationId || requestId,
+        errorDetails: 'An earlier M-Pesa provider request is unresolved; blind replay is blocked pending provider reconciliation.',
+      };
+    }
 
+    const operationHash = externalOperationRequestHash({ tenantId, idempotencyKey: payload.idempotencyKey });
+    const initiationId = `mpesa_init_${operationHash.slice(0, 32)}`;
+    const initiationReference = `INIT_${operationHash.slice(0, 32)}`;
+    const now = new Date().toISOString();
     let providerCheckoutRequestId: string | null = null;
+    let providerRequestStarted = false;
+    let transactionIdForReconciliation = initiationId;
 
     try {
+      await financialLedgerRepository.savePendingTransaction({
+        transactionId: initiationId,
+        tenantId,
+        branchId: context.branchContext?.branchId || null,
+        source: 'MPESA',
+        providerReference: initiationReference,
+        amount: payload.amount,
+        currency: 'KES',
+        status: 'PENDING',
+        description: payload.transactionDesc,
+        correlationId: context.correlationId || requestId,
+        createdAt: now,
+        postedAt: null,
+        reversedAt: null,
+      });
       const authHeader = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
       const tokenResponse = await fetch(`${baseUrl.replace(/\/$/, '')}${oauthPath}`, {
         method: 'GET',
@@ -294,6 +331,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
         TransactionDesc: payload.transactionDesc,
       };
 
+      providerRequestStarted = true;
       const providerResponse = await fetch(`${baseUrl.replace(/\/$/, '')}${stkPath}`, {
         method: 'POST',
         headers: {
@@ -328,6 +366,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
       };
 
       await financialLedgerRepository.bindPendingTransaction(tenantId, initiationId, boundTransaction);
+      transactionIdForReconciliation = boundTransaction.transactionId;
 
       const occurredAt = new Date().toISOString();
       auditLogger.logEvent('BRIDGE_EXECUTION', context.principal.id, 'BRIDGE_RESPONSE_RECEIVED', `bridge:${this.bridgeId}`, 'ALLOWED', {
@@ -351,7 +390,7 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
         metadata: { merchantRequestId },
       });
 
-      return {
+      const result: NormalizedBridgeResult<any> = {
         status: 'PENDING',
         provider: this.provider,
         providerReference: checkoutRequestId,
@@ -367,24 +406,28 @@ export class MpesaBridge implements Bridge<MpesaSTKPushRequest, any, MpesaRawCal
           responseCode: providerBody.ResponseCode,
         },
       };
+      await completeExternalOperation(tenantId, externalOperationKey, result as unknown as Record<string, unknown>);
+      return result;
     } catch (error: any) {
       const reason = error?.message || 'M-Pesa provider initiation failed';
 
-      // The provider may have accepted the request even if the local bind failed.
-      // Preserve the provider reference so callback/reconciliation can recover the payment.
-      if (providerCheckoutRequestId) {
-        await reconciliationService.markRequired(tenantId, initiationId, 'PENDING', {
-          providerReference: providerCheckoutRequestId,
-          description: payload.transactionDesc + ' [Provider accepted; local binding failed: ' + reason + ']',
+      // Once the STK request may have reached Safaricom, preserve the operation as
+      // unresolved and prohibit replay. Only failures before provider contact are safe
+      // to release for retry.
+      if (providerCheckoutRequestId || providerRequestStarted) {
+        await reconciliationService.markRequired(tenantId, transactionIdForReconciliation, 'PENDING', {
+          providerReference: providerCheckoutRequestId || initiationReference,
+          description: payload.transactionDesc + ' [Provider outcome uncertain: ' + reason + ']',
         }).catch(() => undefined);
       } else {
         await financialLedgerRepository.failPendingTransaction(tenantId, initiationId, reason).catch(() => undefined);
+        await failExternalOperation(tenantId, externalOperationKey, reason).catch(() => undefined);
       }
 
       throw new KernelError(
         'INTEGRATION_UNAVAILABLE',
-        providerCheckoutRequestId
-          ? 'M-Pesa request was accepted by the provider but local persistence is uncertain; reconciliation is required'
+        providerCheckoutRequestId || providerRequestStarted
+          ? 'M-Pesa provider outcome is uncertain; automatic replay is blocked and reconciliation is required'
           : reason,
         503,
         context.requestId

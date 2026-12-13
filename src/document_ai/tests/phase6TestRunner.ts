@@ -311,6 +311,51 @@ export async function runPhase6TestSuite(): Promise<Phase6TestSummary> {
     }
   });
 
+  await runTest('P6_TEST_52', 'Failed raw-content upload remains resumable and is not reported as accepted', async () => {
+    const request = {
+      tenantId: schoolDbkId,
+      branchId: 'tenant_school_01_hq',
+      fileName: 'retryable_upload.txt',
+      mimeType: 'text/plain',
+      textContent: 'RESUMABLE DOCUMENT CONTENT 2026',
+      source: 'MANUAL_UPLOAD' as const,
+    };
+    const originalPersistRawContent = documentStore.persistRawContent.bind(documentStore);
+    let failFirstAttempt = true;
+    (documentStore as any).persistRawContent = async (...args: any[]) => {
+      if (failFirstAttempt) {
+        failFirstAttempt = false;
+        throw new Error('Simulated raw-content storage failure');
+      }
+      return originalPersistRawContent(...args);
+    };
+
+    let firstAttemptFailed = false;
+    try {
+      await documentIngestionService.ingestDocument(schoolAdminCtx, request);
+    } catch (error: any) {
+      firstAttemptFailed = error?.message === 'Simulated raw-content storage failure';
+    } finally {
+      (documentStore as any).persistRawContent = originalPersistRawContent;
+    }
+    if (!firstAttemptFailed) throw new Error('The first ingestion attempt did not surface the storage failure');
+
+    const checksum = documentIngestionService.calculateChecksum(request.textContent);
+    const staged = await documentStore.findPersistentByChecksum(schoolAdminCtx, schoolDbkId, checksum);
+    if (!staged || staged.status !== 'PROCESSING') {
+      throw new Error(`Expected resumable PROCESSING metadata, received ${staged?.status || 'no record'}`);
+    }
+
+    const retried = await documentIngestionService.ingestDocument(schoolAdminCtx, request);
+    if (retried.documentId !== staged.documentId || retried.status !== 'ACCEPTED') {
+      throw new Error('Retry did not complete the original staged document');
+    }
+    const rawContent = await documentStore.getRawContent(schoolAdminCtx, retried);
+    if (rawContent !== request.textContent) {
+      throw new Error('Retry did not persist the original raw document content');
+    }
+  });
+
   await runTest('P6_TEST_05', 'Cross-tenant document access denied', async () => {
     let threw = false;
     try {

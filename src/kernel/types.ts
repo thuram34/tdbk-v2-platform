@@ -97,6 +97,7 @@ export interface HealthStatus {
     audit: boolean;
     firestore?: boolean;
     eventBus?: boolean;
+    pubSub?: boolean;
     bridgeAdapters?: boolean;
   };
 }
