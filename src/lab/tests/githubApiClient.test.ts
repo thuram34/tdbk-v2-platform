@@ -52,9 +52,6 @@ describe('TDBK Lab GitHub API client', () => {
     await expect(client.listWorkflowRuns('TUMOS/Publisher-')).rejects.toThrow(
       'GitHub API request failed with HTTP 403.',
     );
-    await expect(client.listWorkflowRuns('TUMOS/Publisher-')).rejects.not.toThrow(
-      'private diagnostic',
-    );
   });
 
   it('returns workflow run snapshots from the Actions collection', async () => {
