@@ -200,3 +200,33 @@ Create stack-specific workflows only after confirming lockfile and available scr
 - No local repository checkout or npm/Bun commands were run; CI results are remote GitHub Actions evidence only.
 
 **Audit conclusion:** The portfolio has meaningful engineering foundations, but it is not yet a controlled release ecosystem. The largest immediate exposure is the absence of protected default branches across all 33 non-empty repositories with a main branch, especially where a push can trigger production deployment.
+
+
+## Additional production and dependency findings
+
+### My Home Electronics deployment path
+
+The inspected workflow is named `My Home Electronics CI`, but it also deploys Firebase Hosting on pushes to `main`. Its GCP authentication and deployment steps are gated to a main-branch push. The latest visible run failed at the Google Cloud authentication step.
+
+The repository root contains a Bun lockfile but no npm lockfile, while the workflow runs `npm install`. This is a package-manager mismatch and means the install is not locked. Before the next deployment:
+- resolve the intended package manager (prefer the committed Bun lockfile unless the project owner chooses npm);
+- change CI to a frozen/locked install;
+- verify the GitHub OIDC workload identity provider and service-account binding;
+- protect main and add an explicit production environment approval gate.
+
+### Lockfile alignment
+
+The repository inventory found mixed dependency management:
+- Some repositories have both `package-lock.json` and `bun.lock`; their CI should select one committed lockfile and use the matching frozen install.
+- Several repositories have a Bun lockfile but their existing workflows use `npm install`, or have no workflow.
+- Some active repositories have no lockfile and use `npm install`; this is not a deterministic dependency install and should be corrected in a separate reviewed change.
+- The reusable CI workflow added in this PR deliberately fails if the selected manager's lockfile is missing. It does not create or rewrite lockfiles automatically.
+
+### Refined deployment-risk list
+
+Three repositories have inspected workflows that can deploy production from an unprotected `main` branch:
+1. `TUMOS/Master-TDBK` — Cloud Run, Cloud Function and Firestore rules deployment to project `tdbk-6ce59`.
+2. `thuram34/chemist-pro` — Firebase Hosting, Functions and Firestore rules deployment.
+3. `thuram34/my-home-electronics` — Firebase Hosting deployment to project `project-d966df20-6e50-477b-8e2`.
+
+All three `main` branches report `protected: false`. Protect these release paths before the next production push. No deploy workflow was changed in this audit.
