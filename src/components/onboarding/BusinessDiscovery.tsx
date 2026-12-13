@@ -88,8 +88,11 @@ export function BusinessDiscovery({ initialSector, onProvisioned }: BusinessDisc
         setBlueprints(list);
 
         const requestedSector = initialSector?.trim().toUpperCase();
-        const sectorBlueprint = requestedSector
-          ? list.find((blueprint) => blueprint.sector.trim().toUpperCase() === requestedSector)
+        // Public showcase categories are customer language; map only known
+        // equivalents to the platform's canonical blueprint sectors.
+        const canonicalSector = requestedSector === 'COMMERCE' ? 'HARDWARE' : requestedSector;
+        const sectorBlueprint = canonicalSector
+          ? list.find((blueprint) => blueprint.sector.trim().toUpperCase() === canonicalSector)
           : undefined;
         const initialBlueprint = sectorBlueprint || (!requestedSector && list.length === 1 ? list[0] : undefined);
 
@@ -120,6 +123,7 @@ export function BusinessDiscovery({ initialSector, onProvisioned }: BusinessDisc
 
   const chooseBlueprint = (blueprint: Blueprint) => {
     if (selectedBlueprintId !== blueprint.id) rotateProvisionRequest();
+    setError(null);
     setSelectedBlueprintId(blueprint.id);
     setSelectedCapabilities(
       (blueprint.supportedCapabilities || [])
