@@ -210,3 +210,34 @@ The integrated engineering platform is operational only when:
 8. The Engineering Command dashboard reports verified live state rather than manually maintained claims.
 
 **Current status:** Initial GitHub governance and workflow inspection completed. Cross-cloud inventory, branch protection, repository-wide standardisation, deployment gates and command dashboard remain outstanding.
+
+
+## 12. Reusable CI implementation baseline
+
+A reusable GitHub Actions workflow has been added on the implementation branch:
+
+- `.github/workflows/reusable-app-ci.yml`
+- `.github/workflows/reusable-app-ci-selftest.yml`
+
+The reusable workflow:
+- accepts an explicit package manager (`npm` or `bun`) and Node.js version;
+- requires the matching committed lockfile and uses deterministic installation (`npm ci` or `bun install --frozen-lockfile`);
+- conditionally runs configured typecheck, lint and test scripts;
+- requires and runs the production build script;
+- uses read-only repository permissions;
+- does not deploy, mutate cloud resources, or access production secrets.
+
+The self-test invokes the reusable workflow against TDBK V2 on pull requests so that the template is exercised against a real repository before adoption elsewhere.
+
+### Adoption contract
+
+A consuming repository should add a thin caller workflow that:
+1. triggers on pull requests to its default branch and pushes to the default branch;
+2. calls `thuram34/tdbk-v2-platform/.github/workflows/reusable-app-ci.yml@<reviewed-commit-or-release-tag>`;
+3. sets `package_manager` to match the committed lockfile;
+4. enables only checks that the repository actually implements;
+5. never adds a production deploy job as part of this generic CI caller.
+
+Use a reviewed immutable commit SHA or controlled release tag for the reusable workflow reference. Do not pin consumers to a moving branch as the long-term production policy.
+
+**Status:** Template committed to the implementation branch and self-test running. It is not yet merged or adopted by the other repositories. No client repository workflow has been modified by this change.
