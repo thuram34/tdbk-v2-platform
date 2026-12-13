@@ -1,0 +1,150 @@
+name: Reusable application CI
+
+on:
+  workflow_call:
+    inputs:
+      package_manager:
+        description: "Dependency manager matching the committed lockfile: npm or bun"
+        required: true
+        type: string
+      node_version:
+        description: "Node.js version for the application build"
+        required: false
+        default: "22"
+        type: string
+      run_typecheck:
+        required: false
+        default: true
+        type: boolean
+      run_lint:
+        required: false
+        default: true
+        type: boolean
+      run_test:
+        required: false
+        default: true
+        type: boolean
+      run_build:
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Install, validate and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout calling repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: ${{ inputs.package_manager == 'npm' && 'npm' || '' }}
+
+      - name: Set up Bun
+        if: ${{ inputs.package_manager == 'bun' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Validate package manager and install locked dependencies
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        run: |
+          set -euo pipefail
+          case "$PACKAGE_MANAGER" in
+            npm)
+              test -f package-lock.json || { echo "package-lock.json is required for npm CI"; exit 1; }
+              npm ci
+              ;;
+            bun)
+              test -f bun.lock -o -f bun.lockb || { echo "bun.lock or bun.lockb is required for Bun CI"; exit 1; }
+              bun install --frozen-lockfile
+              ;;
+            *)
+              echo "Unsupported package_manager: $PACKAGE_MANAGER"
+              exit 1
+              ;;
+          esac
+
+      - name: TypeScript check (when configured)
+        if: ${{ inputs.run_typecheck }}
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        run: |
+          node - typecheck <<'NODE'
+          const fs = require('node:fs');
+          const { spawnSync } = require('node:child_process');
+          const script = process.argv[2];
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (!pkg.scripts?.[script]) {
+            console.log('No typecheck script configured; skipping.');
+            process.exit(0);
+          }
+          const command = process.env.PACKAGE_MANAGER === 'bun' ? 'bun' : 'npm';
+          const result = spawnSync(command, ['run', script], { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+          NODE
+
+      - name: Lint (when configured)
+        if: ${{ inputs.run_lint }}
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        run: |
+          node - lint <<'NODE'
+          const fs = require('node:fs');
+          const { spawnSync } = require('node:child_process');
+          const script = process.argv[2];
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (!pkg.scripts?.[script]) {
+            console.log('No lint script configured; skipping.');
+            process.exit(0);
+          }
+          const command = process.env.PACKAGE_MANAGER === 'bun' ? 'bun' : 'npm';
+          const result = spawnSync(command, ['run', script], { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+          NODE
+
+      - name: Tests (when configured)
+        if: ${{ inputs.run_test }}
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        run: |
+          node - test <<'NODE'
+          const fs = require('node:fs');
+          const { spawnSync } = require('node:child_process');
+          const script = process.argv[2];
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (!pkg.scripts?.[script]) {
+            console.log('No test script configured; skipping. Add tests as a separate quality improvement.');
+            process.exit(0);
+          }
+          const command = process.env.PACKAGE_MANAGER === 'bun' ? 'bun' : 'npm';
+          const result = spawnSync(command, ['run', script], { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+          NODE
+
+      - name: Production build
+        if: ${{ inputs.run_build }}
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        run: |
+          node - build <<'NODE'
+          const fs = require('node:fs');
+          const { spawnSync } = require('node:child_process');
+          const script = process.argv[2];
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (!pkg.scripts?.[script]) {
+            console.error('A build script is required for application CI.');
+            process.exit(1);
+          }
+          const command = process.env.PACKAGE_MANAGER === 'bun' ? 'bun' : 'npm';
+          const result = spawnSync(command, ['run', script], { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+          NODE
