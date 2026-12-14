@@ -75,7 +75,12 @@ export default function App() {
       setDbks([]);
       setDbkId(null);
       setIdToken('');
-      setShowBusinessDiscovery(false);
+      // Preserve an in-progress public onboarding handoff while the user is
+      // unauthenticated. The selected sector is intentionally stored before
+      // sign-in and Business Discovery must remain queued until auth completes.
+      setShowBusinessDiscovery(Boolean(
+        typeof window !== 'undefined' && window.sessionStorage.getItem('tdbk:onboarding:sector')
+      ));
       setDbksLoading(false);
       return;
     }
