@@ -28,15 +28,15 @@ type Blueprint = {
 };
 
 type BusinessDiscoveryProps = {
+  initialSector?: string;
   onProvisioned: (dbkId: string) => void;
 };
 
-export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
+export function BusinessDiscovery({ initialSector, onProvisioned }: BusinessDiscoveryProps) {
   const { getIdToken } = useAuth();
   const [step, setStep] = useState<'DISCOVER' | 'CAPABILITIES' | 'REVIEW'>('DISCOVER');
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
-  const [existingDbkId, setExistingDbkId] = useState<string | null>(null);
-  const [existingDbkName, setExistingDbkName] = useState<string | null>(null);
+  const [existingDbks, setExistingDbks] = useState<Array<{ dbkId: string; displayName?: string; legalName?: string }>>([]);
   const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
   const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>([]);
   const [businessName, setBusinessName] = useState('');
@@ -45,7 +45,7 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
   const [loading, setLoading] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [provisionRequestId] = useState(() => {
+  const [provisionRequestId, setProvisionRequestId] = useState(() => {
     if (typeof window === 'undefined') return '';
     const key = 'tdbk:onboarding:request-id';
     const existing = window.sessionStorage.getItem(key);
@@ -54,6 +54,15 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
     window.sessionStorage.setItem(key, created);
     return created;
   });
+
+  // A provisioning attempt owns one stable DBK identity and idempotency key.
+  // Rotate both whenever the customer changes the request before submitting;
+  // retain them across retries of an unchanged request.
+  const rotateProvisionRequest = () => {
+    const next = crypto.randomUUID();
+    window.sessionStorage.setItem('tdbk:onboarding:request-id', next);
+    setProvisionRequestId(next);
+  };
 
   const selectedBlueprint = useMemo(
     () => blueprints.find((blueprint) => blueprint.id === selectedBlueprintId) || null,
@@ -77,23 +86,31 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
 
         const list: Blueprint[] = blueprintData.blueprints || [];
         setBlueprints(list);
-        if (list.length === 1) {
-          const onlyBlueprint = list[0];
-          setSelectedBlueprintId(onlyBlueprint.id);
+
+        const requestedSector = initialSector?.trim().toUpperCase();
+        // Public showcase categories are customer language; map only known
+        // equivalents to the platform's canonical blueprint sectors.
+        const canonicalSector = requestedSector === 'COMMERCE' ? 'HARDWARE' : requestedSector;
+        const sectorBlueprint = canonicalSector
+          ? list.find((blueprint) => blueprint.sector.trim().toUpperCase() === canonicalSector)
+          : undefined;
+        const initialBlueprint = sectorBlueprint || (!requestedSector && list.length === 1 ? list[0] : undefined);
+
+        if (initialBlueprint) {
+          setSelectedBlueprintId(initialBlueprint.id);
           setSelectedCapabilities(
-            (onlyBlueprint.supportedCapabilities || [])
+            (initialBlueprint.supportedCapabilities || [])
               .filter((capability) => capability.isDefault)
               .map((capability) => capability.id)
           );
+        } else if (requestedSector) {
+          setError(`We could not find a business setup for ${initialSector}. Please choose the closest available business type.`);
         }
 
         if (dbkResponse.ok) {
           const dbkData = await dbkResponse.json();
-          const firstDbk = (dbkData.dbks || [])[0];
-          if (firstDbk?.dbkId) {
-            setExistingDbkId(firstDbk.dbkId);
-            setExistingDbkName(firstDbk.displayName || firstDbk.legalName || firstDbk.dbkId);
-          }
+          const ownedDbks = (dbkData.dbks || []).filter((dbk: any) => typeof dbk.dbkId === 'string' && dbk.dbkId.length > 0);
+          setExistingDbks(ownedDbks);
         }
       } catch (err: any) {
         setError(err?.message || 'Unable to load TDBK business discovery.');
@@ -102,9 +119,11 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
       }
     };
     load();
-  }, [getIdToken]);
+  }, [getIdToken, initialSector]);
 
   const chooseBlueprint = (blueprint: Blueprint) => {
+    if (selectedBlueprintId !== blueprint.id) rotateProvisionRequest();
+    setError(null);
     setSelectedBlueprintId(blueprint.id);
     setSelectedCapabilities(
       (blueprint.supportedCapabilities || [])
@@ -117,6 +136,9 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
     const capability = selectedBlueprint?.supportedCapabilities?.find((item) => item.id === capabilityId);
     if (capability?.isDefault) return;
 
+    // Capability choices are part of the provisioning request fingerprint.
+    // A changed selection must use a fresh idempotency identity.
+    rotateProvisionRequest();
     setSelectedCapabilities((current) =>
       current.includes(capabilityId)
         ? current.filter((id) => id !== capabilityId)
@@ -156,11 +178,21 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          // The browser creates an opaque attempt ID; the server still validates
+          // ownership and uniqueness before creating the authoritative tenant.
+          dbkId: `dbk_${provisionRequestId.replace(/-/g, '')}`,
           legalName: businessName.trim(),
           displayName: businessName.trim(),
           blueprintId: selectedBlueprint.id,
           blueprintVersion: selectedBlueprint.version,
           primaryBranchName: branchName.trim() || 'Head Office',
+          customPreferences: {
+            requestedCapabilities: selectedCapabilities.filter((capabilityId) =>
+              !selectedBlueprint.supportedCapabilities?.find((capability) =>
+                capability.id === capabilityId && capability.isDefault
+              )
+            ),
+          },
           idempotencyKey: provisionRequestId,
         }),
       });
@@ -245,10 +277,17 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
           </div>
         </div>
 
-        {existingDbkId && (
-          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div><div className="text-xs font-bold uppercase tracking-wider text-emerald-800">Existing business found</div><div className="mt-1 text-sm text-emerald-950">{existingDbkName}</div></div>
-            <button onClick={() => onProvisioned(existingDbkId)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white">Continue to my business <ArrowRight className="w-4 h-4" /></button>
+        {existingDbks.length > 0 && (
+          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+            <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">Your existing businesses</div>
+            <p className="mt-1 mb-3 text-sm text-emerald-950">Choose a workspace to continue, or create another business below.</p>
+            <div className="flex flex-wrap gap-2">
+              {existingDbks.map((dbk) => (
+                <button key={dbk.dbkId} onClick={() => onProvisioned(dbk.dbkId)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white">
+                  {dbk.displayName || dbk.legalName || dbk.dbkId} <ArrowRight className="w-4 h-4" />
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -259,8 +298,8 @@ export function BusinessDiscovery({ onProvisioned }: BusinessDiscoveryProps) {
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-bold"><Building2 className="w-4 h-4" /> Your business</div>
               <div className="grid md:grid-cols-2 gap-5 mt-5">
-                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Business / Organization Name</span><input value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Jamal Hardware" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
-                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Primary Location / Branch</span><div className="relative"><MapPin className="absolute left-3 top-3.5 w-4 h-4 text-neutral-400" /><input value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="Mombasa" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></div></label>
+                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Business / Organization Name</span><input value={businessName} onChange={(e) => { if (e.target.value !== businessName) rotateProvisionRequest(); setBusinessName(e.target.value); }} placeholder="e.g. Jamal Hardware" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
+                <label className="block"><span className="block text-xs font-semibold text-neutral-600 mb-2">Primary Location / Branch</span><div className="relative"><MapPin className="absolute left-3 top-3.5 w-4 h-4 text-neutral-400" /><input value={branchName} onChange={(e) => { if (e.target.value !== branchName) rotateProvisionRequest(); setBranchName(e.target.value); }} placeholder="Mombasa" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></div></label>
               </div>
               <label className="block mt-5"><span className="block text-xs font-semibold text-neutral-600 mb-2">What do you do?</span><textarea value={narrative} onChange={(e) => setNarrative(e.target.value)} rows={3} placeholder="Briefly describe what you sell, provide or operate…" className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-neutral-950" /></label>
             </section>
